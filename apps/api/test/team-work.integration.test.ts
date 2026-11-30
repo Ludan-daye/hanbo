@@ -539,6 +539,25 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)(
           content: "维修前必须断电，并经现场负责人确认。",
         })
         .expect(201);
+      // 连点或网络重试再发一次同样的交底：不再生成第二条，前后带空格也算同一条。
+      await Promise.all(
+        Array.from({ length: 2 }, () =>
+          request(server)
+            .post(`${path}/briefings`)
+            .auth(leaderToken, { type: "bearer" })
+            .send({
+              workDate: date,
+              title: " 用电安全 ",
+              content: "维修前必须断电，并经现场负责人确认。",
+            })
+            .expect(409),
+        ),
+      );
+      expect(
+        await db.teamSafetyBriefing.count({
+          where: { teamId, workDate: new Date(date), title: "用电安全" },
+        }),
+      ).toBe(1);
       const briefings = await request(server)
         .get(`/team-work/me/briefings?date=${date}`)
         .auth(workerToken, { type: "bearer" })
@@ -830,6 +849,94 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)(
           (row: { id: string }) => row.id === first.body.items[0].id,
         ),
       ).toBe(false);
+    });
+
+    test("re-invites a temporary worker who already left and keeps the earlier stay in history", async () => {
+      const server = app.getHttpServer();
+      const returnerToken = await makeUser(
+        "team-work-returner",
+        "回头临工",
+        "13800000704",
+        false,
+      );
+      const invite = async (task: string, status: number) =>
+        request(server)
+          .post(`${path}/tasks/${task}/invitations`)
+          .auth(leaderToken, { type: "bearer" })
+          .send({ realName: "回头临工", phone: "13800000704" })
+          .expect(status);
+      const join = (code: string, status: number) =>
+        request(server)
+          .post("/team-work/me/join")
+          .auth(returnerToken, { type: "bearer" })
+          .send({ code })
+          .expect(status);
+      const first = await request(server)
+        .post(`${path}/tasks`)
+        .auth(leaderToken, { type: "bearer" })
+        .send(taskBody)
+        .expect(201);
+      const joined = await join((await invite(first.body.id, 201)).body.code, 201);
+      const member = await db.projectWorkerMember.findUniqueOrThrow({
+        where: { id: joined.body.memberId },
+      });
+      // 退场不能早于进场（数据库约束），就按刚办完退场算。
+      const exitedAt = new Date();
+      await db.projectWorkerMember.update({
+        where: { id: member.id },
+        data: { status: "EXITED", exitedAt },
+      });
+      // 已经退场的那个任务不能再邀请回去，要安排新任务。
+      await invite(first.body.id, 409);
+      const second = await request(server)
+        .post(`${path}/tasks`)
+        .auth(leaderToken, { type: "bearer" })
+        .send(taskBody)
+        .expect(201);
+      const back = await join((await invite(second.body.id, 201)).body.code, 201);
+      expect(back.body.memberId).toBe(member.id);
+      const returned = await db.projectWorkerMember.findUniqueOrThrow({
+        where: { id: member.id },
+      });
+      expect(returned).toMatchObject({
+        status: "ACTIVE",
+        exitedAt: null,
+        teamId,
+        taskAttendanceOnly: true,
+      });
+      expect(returned.enteredAt.getTime()).toBeGreaterThanOrEqual(
+        exitedAt.getTime(),
+      );
+      expect(
+        await db.teamTaskAssignment.count({
+          where: { taskId: second.body.id, memberId: member.id },
+        }),
+      ).toBe(1);
+      const stays = await db.projectMemberHistory.findMany({
+        where: { workerMemberId: member.id },
+        orderBy: { version: "asc" },
+      });
+      expect(stays.map((row) => row.status)).toEqual([
+        "ACTIVE",
+        "EXITED",
+        "ACTIVE",
+      ]);
+      expect(stays[1]!.exitedAt).toEqual(exitedAt);
+      // 正式工退场后仍由项目管理员办理，班组长不能直接邀请。
+      await db.projectWorkerMember.update({
+        where: { id: member.id },
+        data: {
+          status: "EXITED",
+          exitedAt: new Date(),
+          taskAttendanceOnly: false,
+        },
+      });
+      const third = await request(server)
+        .post(`${path}/tasks`)
+        .auth(leaderToken, { type: "bearer" })
+        .send(taskBody)
+        .expect(201);
+      await invite(third.body.id, 409);
     });
 
     test("limits invitation guessing persistently", async () => {

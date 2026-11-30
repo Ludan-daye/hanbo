@@ -58,6 +58,7 @@ import type {
   MyProjectMembership,
   SubmitAttendanceRecordBody,
 } from "../../services/me.types";
+import { projectOvertimeUrl } from "../../services/project-attendance";
 import { chinaToday, formatChinaHm } from "../../services/time";
 import { fetchMyTasks } from "../../services/team-work";
 import { cardName, pointStatus } from "../../services/worker-home-sign";
@@ -885,6 +886,19 @@ export default function Punch(): JSX.Element {
   /** 现在打不了卡时，说清原因，给一个去处。 */
   const renderBlocked = (): JSX.Element => {
     const records = { label: "今天的记录", onClick: viewRecords };
+    // 常规卡打完或今天休息时，加班打卡要有地方进；和卡点列表里的加班入口条件一样。
+    const toOvertime =
+      projectId !== null &&
+      !overtimeMode &&
+      requestedTaskId === null &&
+      activeProject?.taskAttendanceOnly !== true
+        ? {
+            label: "加班打卡",
+            onClick: () => {
+              void Taro.redirectTo({ url: projectOvertimeUrl(projectId) });
+            },
+          }
+        : null;
     if (taskBlock !== null)
       return (
         <MessageView
@@ -904,7 +918,14 @@ export default function Punch(): JSX.Element {
         />
       );
     if (today !== null && !today.configured)
-      return (
+      return overtimeMode ? (
+        <MessageView
+          title="项目还没设加班时段"
+          sub="请联系项目管理员在工时规则里设好加班起点，再来打加班卡。"
+          primary={{ label: "回首页", onClick: goHome }}
+          secondary={records}
+        />
+      ) : (
         <MessageView
           title="今天还没排班"
           sub="请联系班组长或项目管理员设置打卡安排。"
@@ -913,14 +934,21 @@ export default function Punch(): JSX.Element {
         />
       );
     if (today !== null && (!today.isWorkday || today.points.length === 0))
-      return (
+      return overtimeMode ? (
+        <MessageView
+          title="今天不能打加班卡"
+          sub="你今天不在这个项目的考勤名单里，有疑问请联系班组长。"
+          primary={{ label: "回首页", onClick: goHome }}
+          secondary={records}
+        />
+      ) : (
         <MessageView
           title="今天不用打卡"
           sub={
             today.shiftName ? `${today.shiftName}，今天休息。` : "今天休息。"
           }
           primary={{ label: "回首页", onClick: goHome }}
-          secondary={records}
+          secondary={toOvertime ?? records}
         />
       );
     if (today !== null && pointCode === null)
@@ -934,7 +962,11 @@ export default function Punch(): JSX.Element {
           }
           points={pointRows}
           primary={{ label: "回首页", onClick: goHome }}
-          secondary={records}
+          secondary={
+            today.points.some((point) => point.record?.status === "INVALID")
+              ? records
+              : (toOvertime ?? records)
+          }
         />
       );
     const status = faceInfo?.profile?.status;

@@ -103,6 +103,8 @@ type ProjectWorkerMemberRecord = {
 };
 
 type ProjectManagerMemberRecord = {
+  readonly enteredAt: Date;
+  readonly exitedAt: Date | null;
   readonly id: string;
   readonly manager: ManagerProfileRecord;
   readonly managerId: string;
@@ -631,6 +633,8 @@ class ManagementPrismaTestDouble {
       }
 
       const member: ProjectManagerMemberRecord = {
+        enteredAt: new Date(),
+        exitedAt: null,
         id: `manager-member-${this.managerMemberSequence}`,
         manager,
         managerId: args.data.managerId,
@@ -991,6 +995,8 @@ describe("ManagementModule", (): void => {
       status: "ACTIVE"
     });
     prisma.managerMembers.set("manager-member-1", {
+      enteredAt: now,
+      exitedAt: null,
       id: "manager-member-1",
       manager: prisma.managerProfiles.get("manager-1") as ManagerProfileRecord,
       managerId: "manager-1",
@@ -1407,6 +1413,8 @@ describe("ManagementModule", (): void => {
 
     // Seed manager member in project-A
     prisma.managerMembers.set("manager-member-A1", {
+      enteredAt: now,
+      exitedAt: null,
       id: "manager-member-A1",
       manager: prisma.managerProfiles.get("manager-A1-profile") as ManagerProfileRecord,
       managerId: "manager-A1-profile",

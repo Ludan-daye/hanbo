@@ -30,6 +30,10 @@ export type PersonForm = {
   readonly expectedUpdatedAt: string | null;
   readonly expectedProfileUpdatedAt: string | null;
 };
+/** 提交给服务端的人员资料：管理人员可以没有工种，空着就送 null。 */
+export type PersonBody = Omit<PersonForm, "workType"> & {
+  readonly workType: string | null;
+};
 export type CompanyStatus = "ACTIVE" | "SUSPENDED";
 /** 一家公司最基本的三项（演示数据、账号的管理范围用）。 */
 export type Company = {
@@ -174,7 +178,7 @@ export type SystemOverview = {
 
 export const createPerson = (
   projectId: string,
-  body: PersonForm,
+  body: PersonBody,
 ): Promise<ManagedParticipant> =>
   apiClient.request(`/management/projects/${projectId}/participants`, {
     method: "POST",
@@ -183,7 +187,7 @@ export const createPerson = (
 export const updatePerson = (
   projectId: string,
   memberId: string,
-  body: PersonForm,
+  body: PersonBody,
 ): Promise<ManagedParticipant> =>
   apiClient.request(
     `/management/projects/${projectId}/participants/${memberId}`,

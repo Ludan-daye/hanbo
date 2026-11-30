@@ -38,10 +38,13 @@ export type FaceSession = {
   readonly bizToken: string;
   readonly expiresAt: string;
 };
+/** 服务端给的没通过原因大类；旧版服务端不返回。 */
+export type FaceFailureReason = "FACE_MISMATCH" | "LIVENESS" | "OTHER";
 export type CompletedFaceSession = {
   readonly id: string;
   readonly status: string;
   readonly expiresAt: string;
+  readonly failureReason?: FaceFailureReason | null;
 };
 export type VideoFaceSession = {
   readonly id: string;
@@ -147,7 +150,19 @@ const parseFaceSessionResult = (body: unknown): CompletedFaceSession => {
     typeof body.expiresAt !== "string"
   )
     throw new Error("录像核验返回格式异常，请联系管理员。");
-  return { id: body.id, status: body.status, expiresAt: body.expiresAt };
+  const failureReason: unknown =
+    "failureReason" in body ? body.failureReason : null;
+  return {
+    id: body.id,
+    status: body.status,
+    expiresAt: body.expiresAt,
+    failureReason:
+      failureReason === "FACE_MISMATCH" ||
+      failureReason === "LIVENESS" ||
+      failureReason === "OTHER"
+        ? failureReason
+        : null,
+  };
 };
 
 const parseLivenessTestResult = (body: unknown): FaceLivenessTestResult => {

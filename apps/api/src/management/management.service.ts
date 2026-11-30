@@ -115,6 +115,8 @@ const createInvitationListItem = (
 const createWorkerParticipantResponse = (member: WorkerMemberWithProfileAndTeam, keyHex: string): ProjectParticipantResponse => ({
   displayName: member.worker.encryptedName.startsWith("name-v1:") ? decryptPersonnelName(member.worker.encryptedName, keyHex) : null,
   additionalRoles: member.additionalRoles.map(additionalRoleView),
+  enteredAt: member.enteredAt.toISOString(),
+  exitedAt: member.exitedAt?.toISOString() ?? null,
   memberId: member.id,
   participantType: "WORKER",
   phone: member.worker.phone,
@@ -130,6 +132,8 @@ const createWorkerParticipantResponse = (member: WorkerMemberWithProfileAndTeam,
 const createManagerParticipantResponse = (member: ManagerMemberWithProfileAndTeam): ProjectParticipantResponse => ({
   displayName: member.manager.name,
   additionalRoles: member.additionalRoles.map(additionalRoleView),
+  enteredAt: member.enteredAt.toISOString(),
+  exitedAt: member.exitedAt?.toISOString() ?? null,
   memberId: member.id,
   participantType: "MANAGER",
   phone: member.manager.phone,

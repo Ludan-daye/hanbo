@@ -37,6 +37,7 @@ import {
   createPerson,
   fetchPerson,
   updatePerson,
+  type PersonBody,
   type PersonForm,
 } from "../../services/workflows";
 import { chinaToday, formatChinaDate } from "../../services/time";
@@ -183,7 +184,7 @@ export default function PersonFormPage(): JSX.Element {
   };
   const submit = async (): Promise<void> => {
     if (!projectId || busy) return;
-    let body: PersonForm;
+    let body: PersonBody;
     try {
       const fields = memberRoleFields(
         roles,
@@ -199,15 +200,21 @@ export default function PersonFormPage(): JSX.Element {
             : form.participantType,
         displayName: form.displayName.trim(),
         phone: form.phone.trim(),
-        workType: form.workType.trim(),
+        workType: form.workType.trim() || null,
       };
+      // 服务端只要求工人有工种；管理人员档案可以空着。
+      const needsWorkType: boolean = body.participantType === "WORKER";
       if (
         !body.displayName ||
         !PHONE.test(body.phone) ||
         !body.projectRoleLabel ||
-        !body.workType
+        (needsWorkType && !body.workType)
       )
-        throw new Error("请填写姓名、11 位手机号、工种和本项目岗位。");
+        throw new Error(
+          needsWorkType
+            ? "请填写姓名、11 位手机号、工种和本项目岗位。"
+            : "请填写姓名、11 位手机号和本项目岗位。",
+        );
     } catch (failure: unknown) {
       setChecked(true);
       setError(errorMessage(failure, "请检查本项目的身份。"));
@@ -264,6 +271,11 @@ export default function PersonFormPage(): JSX.Element {
   const onlyWorker = !roles.some((role) => role.roleCode !== "WORKER");
   // 管理人员档案的岗位不由这里填。
   const asksJob = onlyWorker && form.participantType !== "MANAGER";
+  // 和保存时一样：管理人员、新任命的项目管理员都可以不填工种。
+  const workTypeRequired =
+    form.participantType !== "MANAGER" &&
+    (Boolean(memberId) ||
+      !roles.some((role) => role.roleCode === "PROJECT_ADMIN"));
   const team = teams.find((row) => row.id === form.teamId);
   // 项目管理员不能任免别的项目管理员：没有“管理员”可选；
   // 已经是管理员的人，身份里的管理员和在场状态都由公司管理员调整。
@@ -296,11 +308,11 @@ export default function PersonFormPage(): JSX.Element {
         />
         <FormInput
           label="工种"
-          required
+          required={workTypeRequired}
           value={form.workType}
           placeholder="例如：钢筋工、电工"
           maxLength={40}
-          error={checked && !form.workType.trim()}
+          error={checked && workTypeRequired && !form.workType.trim()}
           onInput={(workType) => {
             setForm({ ...form, workType });
             if (workerJob === form.workType) setWorkerJob(workType);

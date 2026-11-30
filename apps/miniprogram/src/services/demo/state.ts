@@ -266,6 +266,9 @@ export const initialDemoState = (): DemoState => {
       plannedEndDate: null,
     },
   ];
+  const enteredAt: string = new Date(
+    `${chinaDaysAgo(90)}T00:00:00+08:00`,
+  ).toISOString();
   const people: readonly ProjectParticipant[] = [
     {
       memberId: "member-worker",
@@ -279,6 +282,8 @@ export const initialDemoState = (): DemoState => {
       teamName: "钢筋一班",
       requiresAttendance: true,
       status: "ACTIVE",
+      enteredAt,
+      exitedAt: null,
     },
     {
       memberId: "member-worker-2",
@@ -292,6 +297,8 @@ export const initialDemoState = (): DemoState => {
       teamName: "木工一班",
       requiresAttendance: true,
       status: "ACTIVE",
+      enteredAt,
+      exitedAt: null,
     },
     {
       memberId: "member-team",
@@ -305,6 +312,8 @@ export const initialDemoState = (): DemoState => {
       teamName: "钢筋一班",
       requiresAttendance: true,
       status: "ACTIVE",
+      enteredAt,
+      exitedAt: null,
     },
     {
       memberId: "member-project",
@@ -318,6 +327,8 @@ export const initialDemoState = (): DemoState => {
       teamName: null,
       requiresAttendance: true,
       status: "ACTIVE",
+      enteredAt,
+      exitedAt: null,
     },
     {
       memberId: "member-unbound",
@@ -331,6 +342,8 @@ export const initialDemoState = (): DemoState => {
       teamName: "钢筋一班",
       requiresAttendance: true,
       status: "ACTIVE",
+      enteredAt,
+      exitedAt: null,
     },
   ];
   const records: readonly AttendanceRecord[] = people

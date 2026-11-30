@@ -19,6 +19,7 @@ import {
   fullDateLabel,
 } from "../../components/worker-records/day-view";
 import {
+  fetchAttendanceToday,
   fetchMyProjects,
   fetchTaskAttendanceToday,
   fetchOvertimeAttendanceToday,
@@ -34,7 +35,12 @@ import type {
   MyProjectMembership,
 } from "../../services/me.types";
 import { useSession } from "../../store/session";
-import { canSubmitWorkerMakeup, makeupPlanContext } from "./form-state";
+import {
+  canSubmitWorkerMakeup,
+  makeupPlanContext,
+  preferredMakeupPoint,
+  validPointCodes,
+} from "./form-state";
 import "./index.scss";
 import { errorMessage } from "../../services/error-messages";
 
@@ -143,9 +149,24 @@ export default function SubmitMakeup(): JSX.Element {
     setError(null);
     setPlanError(null);
     setLoadedContext(null);
+    // 已经打过的卡：从某一天进来时链接里带着；从底部入口进来、补的是今天，就自己读今天的记录。
+    const fromLink: boolean =
+      recordedParam !== undefined &&
+      projectId === requestedProjectId &&
+      date === requestedDate;
+    let recorded: readonly string[] = fromLink ? recordedPoints : [];
     const readPlan = async (): Promise<EffectivePlan | null> => {
-      if (!taskId && mode !== "overtime")
-        return fetchMyAttendancePlan(projectId, date);
+      if (!taskId && mode !== "overtime") {
+        const [value, today] = await Promise.all([
+          fetchMyAttendancePlan(projectId, date),
+          !fromLink && date === chinaToday()
+            ? fetchAttendanceToday(projectId).catch(() => null)
+            : null,
+        ]);
+        if (today !== null && today.attendanceDate === date)
+          recorded = validPointCodes(today);
+        return value;
+      }
       const task =
         mode === "overtime"
           ? await fetchOvertimeAttendanceToday(projectId)
@@ -203,10 +224,11 @@ export default function SubmitMakeup(): JSX.Element {
         if (cancelled || value === null) return;
         setPlan(value);
         // 优先选未打卡的时点：显式指定 > 当天尚无有效记录的第一个 > 第一个。
-        const preferred =
-          value.points.find((row) => row.code === requestedPoint) ??
-          value.points.find((row) => !recordedPoints.includes(row.code)) ??
-          value.points[0];
+        const preferred = preferredMakeupPoint(
+          value.points,
+          requestedPoint,
+          recorded,
+        );
         setPoint(value.isWorkday ? (preferred?.code ?? "") : "");
         setTime(preferred?.time ?? "08:00");
         setLoadedContext(makeupPlanContext(projectId, date));

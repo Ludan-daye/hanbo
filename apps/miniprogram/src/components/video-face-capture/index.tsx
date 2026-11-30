@@ -8,6 +8,7 @@ import type {
   VideoFaceSession,
 } from "../../services/face";
 import { ApiError } from "../../services/apiClient";
+import { faceFailureText } from "./failure-text";
 
 import "./index.scss";
 
@@ -93,9 +94,7 @@ export const VideoFaceCapture = <Result extends CompletedFaceSession>({
         onResult(result);
         if (result.status === "VERIFIED") return;
         setPhase("FAILED");
-        setError(
-          "核验未通过，请本人在光线充足处按顺序完成动作。",
-        );
+        setError(faceFailureText(result.failureReason));
       } catch (reason: unknown) {
         if (!active.current) return;
         const terminal: boolean =

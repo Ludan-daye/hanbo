@@ -36,12 +36,12 @@ export type ProjectParticipant = {
   readonly status: MemberStatus;
   readonly teamId: string | null;
   readonly teamName: string | null;
+  readonly enteredAt: string;
+  readonly exitedAt: string | null;
 };
 
 export type ManagedParticipant = ProjectParticipant & {
   readonly workType: string | null;
-  readonly enteredAt: string;
-  readonly exitedAt: string | null;
   readonly updatedAt: string;
   readonly profileUpdatedAt: string;
   readonly nameStatus: "AVAILABLE" | "REQUIRES_UPDATE";

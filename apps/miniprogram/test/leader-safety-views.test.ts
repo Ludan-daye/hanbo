@@ -50,6 +50,7 @@ describe("班组安全", () => {
           acknowledgements: [
             { memberId: "a", name: "张建国", acknowledgedAt: "" },
           ],
+          workDate: "2026-11-17",
         },
         [
           { memberId: "a", displayName: "张建国" },
@@ -58,6 +59,21 @@ describe("班组安全", () => {
         ],
       ),
     ).toEqual(["李卫东", "姓名待补录"]);
+  });
+
+  it("还没确认的人只算交底那天在场的：明天才进场、昨天已退场的不算", () => {
+    expect(
+      unconfirmedNames(
+        { acknowledgements: [], workDate: "2026-11-29" },
+        [
+          // 进出场时间存的是 UTC，按北京时间算哪一天。
+          { memberId: "a", displayName: "当天进场", enteredAt: "2026-11-28T16:00:00.000Z", exitedAt: null },
+          { memberId: "b", displayName: "明天进场", enteredAt: "2026-11-29T16:00:00.000Z", exitedAt: null },
+          { memberId: "c", displayName: "昨天退场", enteredAt: "2026-11-01T00:00:00.000Z", exitedAt: "2026-11-28T15:59:59.000Z" },
+          { memberId: "d", displayName: "当天退场", enteredAt: "2026-11-01T00:00:00.000Z", exitedAt: "2026-11-29T15:59:59.000Z" },
+        ],
+      ),
+    ).toEqual(["当天进场", "当天退场"]);
   });
 
   it("名单短就直接写在行里，长了只写人数、名单另外列出", () => {

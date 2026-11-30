@@ -89,6 +89,8 @@ export type TeamResponse = {
 export type ProjectParticipantResponse = {
   readonly additionalRoles?: readonly { readonly roleCode: "WORKER" | "TEAM_LEADER"; readonly teamId: string | null; readonly teamName: string | null }[];
   readonly displayName: string | null;
+  readonly enteredAt: string;
+  readonly exitedAt: string | null;
   readonly memberId: string;
   readonly participantType: ParticipantTypeValue;
   readonly phone: string;

@@ -25,6 +25,23 @@ export type ProjectAttendanceProgress = {
 export const projectPunchUrl = (projectId: string): string =>
   `/pages/punch/index?projectId=${encodeURIComponent(projectId)}`;
 
+export const projectOvertimeUrl = (projectId: string): string =>
+  `${projectPunchUrl(projectId)}&mode=overtime`;
+
+/**
+ * 当天常规卡打完、或者休息日，工人要从项目详情直接进加班打卡：
+ * 项目设了加班时段、本人今天在考勤名单里、还有加班卡没打。
+ */
+export const canStartOvertime = (
+  overtime: AttendanceToday | null,
+  date: string,
+): boolean =>
+  overtime !== null &&
+  overtime.attendanceDate === date &&
+  overtime.configured &&
+  overtime.isWorkday &&
+  overtime.points.some((point) => point.record === null);
+
 export const myProjectDetailUrl = (projectId: string): string =>
   `/pages/my-project-detail/index?projectId=${encodeURIComponent(projectId)}`;
 

@@ -1,5 +1,5 @@
 import Taro from "@tarojs/taro";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SafetyBriefing, SafetyIssue } from "@construction/domain";
 import {
   BottomBar,
@@ -77,6 +77,8 @@ export default function TeamSafety(): JSX.Element {
   // 记录隐患的“发现日期”自己存一份：改它不影响列表看的是哪一天。
   const [recordDate, setRecordDate] = useState<string>(date);
   const busy: boolean = doing !== null;
+  // 手机卡的时候连点，几次点击会在 doing 更新前都进来；用 ref 同步挡住。
+  const doingRef = useRef<boolean>(false);
   // 发布、记录是同一页里的子视图：系统返回会关掉整页，填了东西先问一下。
   useLeaveGuard(
     view === "publish" && (title.trim() !== "" || content.trim() !== "")
@@ -134,7 +136,8 @@ export default function TeamSafety(): JSX.Element {
     kind: Doing,
     action: () => Promise<void>,
   ): Promise<void> => {
-    if (busy) return;
+    if (doingRef.current) return;
+    doingRef.current = true;
     setDoing(kind);
     setError(null);
     try {
@@ -145,6 +148,7 @@ export default function TeamSafety(): JSX.Element {
       setFailed(kind);
       await Taro.showToast({ icon: "none", title: message });
     } finally {
+      doingRef.current = false;
       setDoing(null);
     }
   };

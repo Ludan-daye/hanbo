@@ -25,8 +25,8 @@ export const demoOvertimeToday = (state: DemoState, person: ProjectParticipant):
   const end = records.find((row) => row.pointCode === overtimePointCode(date, "END"));
   const kinds = start === undefined ? ["START" as const] : ["START" as const, "END" as const];
   return {
-    attendanceDate: chinaToday(), configured: true,
-    isWorkday: project.status === "ACTIVE" && person.status === "ACTIVE" && !person.taskAttendanceOnly && person.requiresAttendance && demoMemberEligible(demoMemberOn(state, person, chinaToday()), chinaToday()) && (threshold !== null || start !== undefined),
+    attendanceDate: chinaToday(), configured: threshold !== null || start !== undefined,
+    isWorkday: project.status === "ACTIVE" && person.status === "ACTIVE" && !person.taskAttendanceOnly && person.requiresAttendance && demoMemberEligible(demoMemberOn(state, person, chinaToday()), chinaToday()),
     shiftName: threshold === null ? "项目尚未设置加班时段" : "加班打卡",
     geofence: { centerLatitude: project.centerLatitude, centerLongitude: project.centerLongitude, radiusM: project.geofenceRadiusM, locationAccuracyLimitM: null }, result: null,
     points: kinds.map((kind) => { const record = kind === "START" ? start : end; return { pointCode: overtimePointCode(date, kind), kind, label: kind === "START" ? "加班进场" : "加班退场", graceMins: 0, scheduledTime: kind === "START" ? threshold ?? "00:00" : "00:00", record: record === undefined ? null : { occurredAt: record.occurredAt.toISOString(), status: "VALID", abnormalReason: null } }; }),
@@ -44,7 +44,7 @@ export const requireDemoOvertimeEnd = (state: DemoState, person: ProjectParticip
 export const punchDemoOvertime = (state: DemoState, userId: string, person: ProjectParticipant, body: SubmitAttendanceRecordBody): { readonly state: DemoState; readonly data: SubmitAttendanceRecordResult } => {
   const today = demoOvertimeToday(state, person);
   const point = parseOvertimePoint(body.pointCode);
-  if (!today.isWorkday || !point || !today.points.some((row) => row.pointCode === body.pointCode && row.record === null)) throw new ApiError(400, "当前加班时点不可打卡。", {});
+  if (!today.configured || !today.isWorkday || !point || !today.points.some((row) => row.pointCode === body.pointCode && row.record === null)) throw new ApiError(400, "当前加班时点不可打卡。", {});
   if (body.attendanceDate !== chinaToday() || Math.abs(Date.parse(body.occurredAt) - Date.now()) > 60000) throw new ApiError(400, "打卡时间须为当前时间。", {});
   if (point.kind === "START") {
     const threshold = today.points[0]!.scheduledTime;
