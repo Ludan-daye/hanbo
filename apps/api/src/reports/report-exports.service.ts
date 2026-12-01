@@ -29,6 +29,7 @@ import {
   REPORT_CALCULATION_VERSION,
   REPORT_CONTENT_TYPE,
 } from "./report-workbook.js";
+import { reportChunk, type ReportChunk } from "./report-chunk.js";
 
 export type ExportScopeInput = {
   readonly scope: ReportExportScope;
@@ -248,6 +249,26 @@ export class ReportExportsService implements OnModuleInit, OnModuleDestroy {
     userId: string,
     id: string,
   ): Promise<{ readonly bytes: Buffer; readonly name: string }> {
+    const { bytes, job } = await this.finishedFile(userId, id);
+    await this.recordDownload(userId, job);
+    return { bytes, name: fileName(job) };
+  }
+  /** One piece of the file, for clients that cannot receive it in a single response. */
+  async downloadChunk(
+    userId: string,
+    id: string,
+    offset: number,
+  ): Promise<ReportChunk> {
+    const { bytes, job } = await this.finishedFile(userId, id);
+    const chunk = reportChunk(bytes, offset, fileName(job));
+    // A download is recorded once, when it starts, however many pieces it takes.
+    if (offset === 0) await this.recordDownload(userId, job);
+    return chunk;
+  }
+  private async finishedFile(
+    userId: string,
+    id: string,
+  ): Promise<{ readonly bytes: Buffer; readonly job: ReportExport }> {
     const job = await this.owned(userId, id);
     if (job.status !== "COMPLETED" || job.fileId === null)
       throw new ConflictException({
@@ -283,18 +304,20 @@ export class ReportExportsService implements OnModuleInit, OnModuleDestroy {
         message: "报表文件校验失败，请重新生成。",
         id,
       });
+    return { bytes, job };
+  }
+  private async recordDownload(userId: string, job: ReportExport): Promise<void> {
     await this.database.auditLog.create({
       data: {
         actorUserId: userId,
         action: "report.export.downloaded",
         companyId: job.companyId,
         entityType: "ReportExport",
-        entityId: id,
+        entityId: job.id,
         projectId: job.projectId,
         metadata: { version: job.version },
       },
     });
-    return { bytes, name: fileName(job) };
   }
   /** Claim one durable job atomically; interrupted jobs expire and can be regenerated explicitly. */
   async processNext(): Promise<boolean> {

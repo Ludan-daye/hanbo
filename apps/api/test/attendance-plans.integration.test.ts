@@ -1147,6 +1147,26 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)(
         .expect(200);
       expect(file.headers["content-type"]).toContain("spreadsheetml.sheet");
       const bytes: Buffer = file.body;
+      // The same file through the cloud hosting route, where one response cannot carry it whole.
+      const chunk = await request(app.getHttpServer())
+        .get(`/report-exports/${id}/file-chunk?offset=0`)
+        .auth(auth("admin"), { type: "bearer" })
+        .expect(200);
+      expect(Buffer.from(String(chunk.body.base64), "base64").equals(bytes)).toBe(true);
+      expect(chunk.body).toMatchObject({
+        nextOffset: null,
+        offset: 0,
+        totalBytes: bytes.length,
+      });
+      expect(String(chunk.body.fileName)).toMatch(/\.xlsx$/);
+      await request(app.getHttpServer())
+        .get(`/report-exports/${id}/file-chunk?offset=${bytes.length}`)
+        .auth(auth("admin"), { type: "bearer" })
+        .expect(400);
+      await request(app.getHttpServer())
+        .get(`/report-exports/${id}/file-chunk?offset=0`)
+        .auth(auth("worker"), { type: "bearer" })
+        .expect(404);
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(bytes as never);
       expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
