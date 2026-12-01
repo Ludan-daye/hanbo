@@ -699,6 +699,8 @@ describe("AuthModule", (): void => {
     delete process.env.WX_CLOUD_RUN;
     delete process.env.WX_CLOUD_BUCKET;
     delete process.env.WX_CLOUD_SKIP_LOGIN_CODE_CHECK;
+    delete process.env.DEPLOYMENT_ENV;
+    delete process.env.TEST_LOGIN_ENABLED;
   });
 
   describe("on WeChat cloud hosting", (): void => {
@@ -786,6 +788,39 @@ describe("AuthModule", (): void => {
         .expect(201);
 
       expect(response.body.user.openid).toBe("wx-openid-1");
+    });
+
+    describe("while it is still a trial environment with test sign-in on", (): void => {
+      beforeEach((): void => {
+        process.env.DEPLOYMENT_ENV = "test";
+        process.env.TEST_LOGIN_ENABLED = "true";
+      });
+
+      test.each([
+        ["no identity at all", {}],
+        ["an openid that did not come through WeChat", { "X-WX-OPENID": "forged-openid" }],
+        ["a call made for another mini program", { ...fromWechat("tester-openid"), "X-WX-APPID": "another-app-id" }],
+      ])("refuses a test sign-in with %s", async (_label: string, headers: Record<string, string>): Promise<void> => {
+        app = await createApp(prisma, new UnusedWechatConnector());
+
+        const response = await request(app.getHttpServer()).post("/auth/test/login").set(headers).send({ account: "dev-system" }).expect(401);
+
+        expect(response.body.message).toBe("WECHAT_CLOUD_IDENTITY_MISSING");
+        expect(prisma.sessions.size).toBe(0);
+      });
+
+      test("lets a test sign-in that came through WeChat reach the test accounts", async (): Promise<void> => {
+        app = await createApp(prisma, new UnusedWechatConnector());
+
+        const response = await request(app.getHttpServer())
+          .post("/auth/test/login")
+          .set(fromWechat("tester-openid"))
+          .send({ account: "dev-system" })
+          .expect(409);
+
+        // No such account in this double: the request got past the identity check and was answered by the test-login service.
+        expect(response.body.message).toBe("TEST_ACCOUNT_NOT_READY");
+      });
     });
   });
 

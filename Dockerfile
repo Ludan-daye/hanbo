@@ -38,10 +38,12 @@ RUN if [ -z "$PRISMA_ENGINES_MIRROR" ]; then unset PRISMA_ENGINES_MIRROR; fi \
 COPY deploy/cloudrun/start.sh /app/start.sh
 
 # 不含密钥的固定配置写在镜像里，控制台只需要填密钥和地址（清单见部署文档）。
-# 正式环境：不开测试登录，不开任何开发用的旁路。
+# 试用期（2026-12-01 起）：环境还没有真实使用，负责人要求能一键切换角色做测试，所以暂时标为测试环境并打开测试登录。
+# 正式启用前必须把下面两行改回 DEPLOYMENT_ENV=production 和 TEST_LOGIN_ENABLED=false，并清空试用数据，
+# 步骤见 docs/微信云托管部署.md 的“试用期”一节。其余开发用的旁路始终关闭。
 ENV NODE_ENV=production \
-    DEPLOYMENT_ENV=production \
-    TEST_LOGIN_ENABLED=false \
+    DEPLOYMENT_ENV=test \
+    TEST_LOGIN_ENABLED=true \
     WECHAT_DEV_LOGIN=false \
     FACE_DEV_STUB=false \
     API_PORT=3000 \

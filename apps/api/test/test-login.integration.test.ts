@@ -13,6 +13,7 @@ import { TEST_ACCOUNTS, TEST_ACCOUNT_CODES } from "../src/auth/test-accounts.js"
 import { API_ENV } from "../src/config/env.module.js";
 import type { ApiEnv } from "../src/config/env.js";
 import { PrismaService } from "../src/infrastructure/database/prisma.service.js";
+import { LocalDiskStorage } from "../src/infrastructure/storage/local-disk-storage.js";
 
 describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)("test login with real HTTP and database", () => {
   let app: INestApplication;
@@ -46,7 +47,7 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)("test lo
           : { managerProfile: { create: { name: account.name, phone: account.phone, status: "ACTIVE" } } }),
       } });
     }
-    await provisionTestAccounts(database, app.get<ApiEnv>(API_ENV).PERSONNEL_ENCRYPTION_KEY, uploads);
+    await provisionTestAccounts(database, app.get<ApiEnv>(API_ENV).PERSONNEL_ENCRYPTION_KEY, new LocalDiskStorage(uploads));
   });
 
   afterAll(async (): Promise<void> => {
@@ -59,8 +60,20 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)("test lo
     const user = await database.user.findUniqueOrThrow({ where: { openid: "test-login-worker-2" }, include: { roles: true, workerProfile: true } });
     expect(user).toMatchObject({ isBound: false, phone: TEST_ACCOUNTS["dev-worker-2"].phone, roles: [], workerProfile: null });
     expect(await database.user.count({ where: { openid: "dev-worker-2" } })).toBe(0);
-    await provisionTestAccounts(database, app.get<ApiEnv>(API_ENV).PERSONNEL_ENCRYPTION_KEY, uploads);
+    await provisionTestAccounts(database, app.get<ApiEnv>(API_ENV).PERSONNEL_ENCRYPTION_KEY, new LocalDiskStorage(uploads));
     expect(await database.user.count({ where: { openid: "test-login-worker-2" } })).toBe(1);
+  });
+
+  test("without file storage it prepares the identities and leaves avatars as they are", async (): Promise<void> => {
+    const before = await database.user.findUniqueOrThrow({ where: { openid: "dev-team" } });
+    await database.user.update({ where: { id: before.id }, data: { avatarContentType: null, avatarObjectKey: null, nickname: null } });
+    try {
+      await provisionTestAccounts(database, app.get<ApiEnv>(API_ENV).PERSONNEL_ENCRYPTION_KEY, null);
+      const after = await database.user.findUniqueOrThrow({ where: { openid: "dev-team" } });
+      expect(after).toMatchObject({ avatarContentType: null, avatarObjectKey: null, nickname: TEST_ACCOUNTS["dev-team"].name, phone: TEST_ACCOUNTS["dev-team"].phone });
+    } finally {
+      await database.user.update({ where: { id: before.id }, data: { avatarContentType: before.avatarContentType, avatarObjectKey: before.avatarObjectKey } });
+    }
   });
 
   test("rejects unknown accounts, unexpected fields and incomplete profiles", async (): Promise<void> => {
