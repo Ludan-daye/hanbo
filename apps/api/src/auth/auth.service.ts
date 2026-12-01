@@ -16,6 +16,7 @@ import { PrismaService } from "../infrastructure/database/prisma.service.js";
 import { platformSupportPhone } from "../system/platform-settings.js";
 import { WechatCodeSessionConnector } from "../infrastructure/wechat/wechat-code-session.connector.js";
 import { fitsTestAccount, testAccountOpenid, type TestAccountCode } from "./test-accounts.js";
+import type { WechatIdentity } from "./wechat-cloud-identity.js";
 
 import type {
   AccessTokenPayload,
@@ -124,7 +125,11 @@ export class AuthService {
   ) {}
 
   async loginWithWechatCode(request: WechatLoginRequest, metadata: RequestMetadata): Promise<LoginResponse> {
-    const wechatSession = await this.wechatConnector.exchangeCode(request.code);
+    return this.loginWithWechatIdentity(await this.wechatConnector.exchangeCode(request.code), metadata);
+  }
+
+  /** Sign in an identity WeChat has already vouched for: an exchanged code, or the cloud hosting headers. */
+  async loginWithWechatIdentity(wechatSession: WechatIdentity, metadata: RequestMetadata): Promise<LoginResponse> {
     const now = new Date();
     const unionidData = wechatSession.unionid === undefined ? {} : { unionid: wechatSession.unionid };
     const existingUser = await this.prisma.user.findUnique({
