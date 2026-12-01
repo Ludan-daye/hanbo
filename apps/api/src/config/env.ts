@@ -37,7 +37,8 @@ const envSchema = z
     WECHAT_DEV_LOGIN: booleanStringSchema,
     WX_CLOUD_BUCKET: z.string().default(""),
     WX_CLOUD_REGION: z.string().min(1).default("ap-shanghai"),
-    WX_CLOUD_RUN: booleanStringSchema
+    WX_CLOUD_RUN: booleanStringSchema,
+    WX_CLOUD_SKIP_LOGIN_CODE_CHECK: booleanStringSchema
   })
   .superRefine((env, ctx): void => {
     if (env.TEST_LOGIN_ENABLED && env.DEPLOYMENT_ENV !== "test") {

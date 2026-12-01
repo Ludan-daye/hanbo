@@ -1,4 +1,4 @@
-import { FRONTEND_DEMO } from "../config/env";
+import { CLOUD_RUN, FRONTEND_DEMO } from "../config/env";
 import { readDemoPhoto } from "./demo/photo";
 import { demoEnrollFace } from "./demo/client";
 import { apiClient } from "./client";
@@ -93,13 +93,16 @@ const pause = (milliseconds: number): Promise<void> =>
 /**
  * 云托管的请求最长等 15 秒，核验偶尔更久。请求超时不等于核验失败：服务端会把它做完。
  * 这里改为查结果，每 2 秒一次，最多 10 次；服务端根本没收到录像时把原来的错误交回去，由用户重试。
+ * 只在云托管上这样做：连服务器地址时上传本身会等两分钟，行为保持原样。
  */
 export const settleAfterTimeout = async <Result extends CompletedFaceSession>(
   reason: unknown,
   fetchResult: () => Promise<Result>,
   wait: (milliseconds: number) => Promise<void> = pause,
+  onCloudHosting: boolean = CLOUD_RUN,
 ): Promise<Result> => {
-  if (!(reason instanceof ApiError) || reason.statusCode !== 0) throw reason;
+  if (!onCloudHosting || !(reason instanceof ApiError) || reason.statusCode !== 0)
+    throw reason;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     await wait(2000);
     const current = await fetchResult();

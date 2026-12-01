@@ -20,6 +20,21 @@ const credentialsSchema = z.object({
   Token: z.string().min(1),
 });
 
+/**
+ * Credentials that are fetched on first use and again two minutes before they expire.
+ * A failed fetch is not remembered, so the next call tries again.
+ */
+export const createCredentialSource = (
+  fetchCredentials: () => Promise<WxCloudCredentials>,
+  nowSeconds: () => number = (): number => Date.now() / 1000,
+): (() => Promise<WxCloudCredentials>) => {
+  let current: WxCloudCredentials | null = null;
+  return async (): Promise<WxCloudCredentials> => {
+    if (current === null || current.ExpiredTime - 120 <= nowSeconds()) current = await fetchCredentials();
+    return current;
+  };
+};
+
 export const fetchWxCloudCredentials = async (fetchImplementation: WxCloudFetch): Promise<WxCloudCredentials> => {
   const response = await fetchImplementation(WX_CLOUD_CREDENTIALS_ENDPOINT, { signal: AbortSignal.timeout(5000) });
   const result = credentialsSchema.safeParse(await response.json().catch((): null => null));

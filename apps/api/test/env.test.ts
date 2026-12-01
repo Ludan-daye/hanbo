@@ -24,6 +24,7 @@ describe("loadEnv", () => {
     const env = loadEnv(baseEnv());
     expect(env.WX_CLOUD_RUN).toBe(false);
     expect(env.WX_CLOUD_REGION).toBe("ap-shanghai");
+    expect(env.WX_CLOUD_SKIP_LOGIN_CODE_CHECK).toBe(false);
   });
 
   test("refuses to start on WeChat cloud hosting without a bucket to keep files in", () => {

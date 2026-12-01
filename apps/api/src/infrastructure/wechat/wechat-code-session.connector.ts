@@ -5,6 +5,12 @@ export const WECHAT_CODE_SESSION_ENDPOINT = "https://api.weixin.qq.com/sns/jscod
 export type FetchLike = (input: string | URL, init: RequestInit) => Promise<Response>;
 export type SleepLike = (milliseconds: number) => Promise<void>;
 
+/** The same fetch, abandoned after a time limit so a request that never answers cannot hold its caller. */
+export const fetchWithin =
+  (fetchImplementation: FetchLike, milliseconds: number): FetchLike =>
+  async (input: string | URL, init: RequestInit): Promise<Response> =>
+    fetchImplementation(input, { ...init, signal: AbortSignal.timeout(milliseconds) });
+
 export type WechatCodeSessionWarningLogger = {
   readonly warn: (fields: Record<string, unknown>) => void;
 };

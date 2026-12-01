@@ -55,11 +55,14 @@ export class AuthController {
   @Post("wechat/login")
   @Header("Cache-Control", "no-store")
   async login(@Body() body: unknown, @Req() request: RequestWithAuthenticatedUser): Promise<LoginResponse> {
-    // On WeChat cloud hosting the caller's identity arrives with the request; there is no code to exchange,
-    // and a request without it never falls back to one.
+    // On WeChat cloud hosting the caller's identity arrives with the request. A request without it never
+    // falls back to the code alone, and the code must name the same person, so neither can be forged by itself.
     if (this.env.WX_CLOUD_RUN) {
-      const identity = wechatCloudIdentity(request.headers);
+      const identity = wechatCloudIdentity(request.headers, this.env.WECHAT_APP_ID);
       if (identity === null) throw new UnauthorizedException({ message: "WECHAT_CLOUD_IDENTITY_MISSING" });
+      if (!this.env.WX_CLOUD_SKIP_LOGIN_CODE_CHECK) {
+        await this.authService.assertWechatCodeBelongsTo(parseWechatLoginRequest(body), identity.openid);
+      }
       return this.authService.loginWithWechatIdentity(identity, getRequestMetadata(request));
     }
     return this.authService.loginWithWechatCode(parseWechatLoginRequest(body), getRequestMetadata(request));

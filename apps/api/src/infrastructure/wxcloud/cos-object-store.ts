@@ -1,14 +1,14 @@
 import COS from "cos-nodejs-sdk-v5";
 
 import type { ObjectStore } from "./object-store.js";
-import { fetchWxCloudCredentials, type WxCloudCredentials, type WxCloudFetch } from "./wxcloud-credentials.js";
+import { createCredentialSource, fetchWxCloudCredentials, type WxCloudCredentials, type WxCloudFetch } from "./wxcloud-credentials.js";
 
 type CosObjectParams = { readonly Bucket: string; readonly Key: string; readonly Region: string };
 
 /** The four bucket calls the API makes; the real SDK and the test double both fit. */
 export type CosClient = {
   deleteObject(params: CosObjectParams): Promise<unknown>;
-  getObject(params: CosObjectParams): Promise<{ readonly Body: Buffer }>;
+  getObject(params: CosObjectParams & { readonly Range?: string }): Promise<{ readonly Body: Buffer }>;
   headObject(params: CosObjectParams): Promise<{ readonly headers?: Record<string, unknown> }>;
   putObject(params: CosObjectParams & { readonly Body: Buffer; readonly ContentType: string }): Promise<unknown>;
 };
@@ -32,9 +32,10 @@ export const createCosObjectStore = (client: CosClient, bucket: string, region: 
         throw error;
       }
     },
-    async get(key: string): Promise<Buffer | null> {
+    async get(key: string, maxBytes?: number): Promise<Buffer | null> {
       try {
-        return (await client.getObject(at(key))).Body;
+        // The range is inclusive, so this asks for maxBytes + 1 bytes.
+        return (await client.getObject(maxBytes === undefined ? at(key) : { ...at(key), Range: `bytes=0-${maxBytes}` })).Body;
       } catch (error: unknown) {
         if (isNotFound(error)) return null;
         throw error;
@@ -53,11 +54,10 @@ export const createCosObjectStore = (client: CosClient, bucket: string, region: 
 /** The real bucket client, signing with credentials the container fetches for itself. */
 export const createWxCloudCosClient = (fetchImplementation: WxCloudFetch): CosClient => {
   let credentials: WxCloudCredentials | null = null;
+  const source = createCredentialSource(() => fetchWxCloudCredentials(fetchImplementation));
   // Fetched before each call rather than inside the SDK's callback, so a failure rejects the call instead of hanging it.
   const ready = async (): Promise<void> => {
-    if (credentials === null || credentials.ExpiredTime - 120 <= Date.now() / 1000) {
-      credentials = await fetchWxCloudCredentials(fetchImplementation);
-    }
+    credentials = await source();
   };
   const cos = new COS({
     getAuthorization: (_options, callback): void => {

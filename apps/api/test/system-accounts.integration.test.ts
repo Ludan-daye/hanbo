@@ -300,39 +300,50 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)(
     test("the server command makes the first super administrator on an empty platform, and only the first", async (): Promise<void> => {
       const out: string[] = [];
       const output = { error: (line: string) => out.push(`ERR ${line}`), log: (line: string) => out.push(line) };
+      const withKey = { personnelEncryptionKey: key };
       const everySuperAdmin = { role: { code: "SYSTEM_ADMIN" }, scopeType: "GLOBAL" } as const;
       // While anyone holds the role, new ones are appointed in the app or with grant, never created here.
-      await expect(initFirstSystemAdmin(database, "13930000005", "未绑子")).rejects.toMatchObject({ code: "SYSTEM_ADMIN_EXISTS" });
+      await expect(initFirstSystemAdmin(database, "13930000005", key)).rejects.toMatchObject({ code: "SYSTEM_ADMIN_EXISTS" });
 
       const existing = await database.userRole.findMany({ where: everySuperAdmin });
       await database.userRole.deleteMany({ where: everySuperAdmin });
+      await database.user.create({ data: { id: "sb-nameless", openid: "sb-nameless", phone: "13930000008" } });
       try {
-        await expect(initFirstSystemAdmin(database, "13930000009", "没这个人")).rejects.toMatchObject({ code: "ACCOUNT_NOT_FOUND" });
-        await expect(initFirstSystemAdmin(database, "13930000003", "管理壬")).rejects.toMatchObject({ code: "ACCOUNT_ALREADY_BOUND" });
+        await expect(initFirstSystemAdmin(database, "13930000009", key)).rejects.toMatchObject({ code: "ACCOUNT_NOT_FOUND" });
+        await expect(initFirstSystemAdmin(database, "13930000003", key)).rejects.toMatchObject({ code: "ACCOUNT_ALREADY_BOUND" });
+        // The name on the profile is the one the person gave in the app, so there has to be one.
+        await expect(initFirstSystemAdmin(database, "13930000008", key)).rejects.toMatchObject({ code: "ACCOUNT_PROFILE_INCOMPLETE" });
         await database.user.update({ where: { id: users.unbound }, data: { status: "DISABLED" } });
-        await expect(initFirstSystemAdmin(database, "13930000005", "未绑子")).rejects.toMatchObject({ code: "ACCOUNT_DISABLED" });
+        await expect(initFirstSystemAdmin(database, "13930000005", key)).rejects.toMatchObject({ code: "ACCOUNT_DISABLED" });
         await database.user.update({ where: { id: users.unbound }, data: { status: "ACTIVE" } });
-        expect(await runSystemAdminCommand(["init", "--phone", "13930000005"], database, output)).toBe(2);
+        expect(await runSystemAdminCommand(["init", "--phone", "13930000005", "--name", "张三"], database, output, withKey)).toBe(2);
         expect(await database.managerProfile.count({ where: { userId: users.unbound } })).toBe(0);
 
-        expect(await runSystemAdminCommand(["init", "--phone", "13930000005", "--name", "张三"], database, output)).toBe(0);
+        expect(await runSystemAdminCommand(["init", "--phone", "13930000005"], database, output, withKey)).toBe(0);
 
-        expect(out.at(-1)).toBe("已把 张三 设为首位超级管理员。");
+        // The operator sees who the mobile number turned out to be, not just what was typed.
+        expect(out.at(-1)).toBe(`已把 未绑子 设为首位超级管理员（微信昵称 未绑子，账号 ${users.unbound}）。`);
         const account = await database.user.findUniqueOrThrow({ where: { id: users.unbound }, include: { managerProfile: true } });
-        expect(account).toMatchObject({ isBound: true, managerProfile: { name: "张三", phone: "13930000005", status: "ACTIVE" } });
+        expect(account).toMatchObject({ isBound: true, managerProfile: { name: "未绑子", phone: "13930000005", status: "ACTIVE" } });
         expect((await listSystemAdmins(database)).map((row) => row.userId)).toEqual([users.unbound]);
         const log = await database.auditLog.findFirstOrThrow({ where: { action: "SYSTEM_ADMIN_GRANTED", entityId: users.unbound } });
         expect(log).toMatchObject({ actorUserId: null, metadata: { first: true, managerProfileId: account.managerProfile!.id, source: "cli" } });
-        // The account can now use the platform.
+        // The account can now use the platform, and can still save its own profile under the same name.
         tokens.set("unbound", await tokenFor(users.unbound));
         await as("unbound").get("/system/accounts").expect(200);
+        await http()
+          .put("/account/profile")
+          .auth(tokens.get("unbound")!, { type: "bearer" })
+          .send({ nickname: "新昵称", phone: "13930000005", realName: "未绑子" })
+          .expect(200);
 
-        expect(await runSystemAdminCommand(["init", "--phone", "13930000004", "--name", "工人癸"], database, output)).toBe(1);
+        expect(await runSystemAdminCommand(["init", "--phone", "13930000004"], database, output, withKey)).toBe(1);
         expect(out.at(-1)).toMatch(/^ERR SYSTEM_ADMIN_EXISTS/);
       } finally {
         await database.userRole.deleteMany({ where: { ...everySuperAdmin, userId: users.unbound } });
         await database.managerProfile.deleteMany({ where: { userId: users.unbound } });
-        await database.user.update({ where: { id: users.unbound }, data: { isBound: false, status: "ACTIVE" } });
+        await database.user.update({ where: { id: users.unbound }, data: { isBound: false, nickname: "未绑子", status: "ACTIVE" } });
+        await database.user.delete({ where: { id: "sb-nameless" } });
         await database.userRole.createMany({ data: existing });
       }
     });

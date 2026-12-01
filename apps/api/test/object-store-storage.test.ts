@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { ObjectStoreStorage } from "../src/infrastructure/storage/object-store-storage.js";
 import { createCosObjectStore, type CosClient } from "../src/infrastructure/wxcloud/cos-object-store.js";
-import { fetchWxCloudCredentials } from "../src/infrastructure/wxcloud/wxcloud-credentials.js";
+import { createCredentialSource, fetchWxCloudCredentials } from "../src/infrastructure/wxcloud/wxcloud-credentials.js";
 
 import { createMemoryObjectStore } from "./support/memory-object-store.js";
 
@@ -59,6 +59,24 @@ describe("createCosObjectStore", (): void => {
     ]);
   });
 
+  test("asks the bucket for no more than it was told to read, plus one byte to notice an oversized object", async (): Promise<void> => {
+    const calls: unknown[] = [];
+    const store = createCosObjectStore(
+      client({
+        getObject: async (params) => {
+          calls.push(params);
+          return { Body: Buffer.from("x") };
+        },
+      }),
+      "bucket",
+      "ap-shanghai",
+    );
+
+    await store.get("inbox/a.mp4", 2048);
+
+    expect(calls).toEqual([{ Bucket: "bucket", Key: "inbox/a.mp4", Range: "bytes=0-2048", Region: "ap-shanghai" }]);
+  });
+
   test("treats a 404 as a missing object, not a failure", async (): Promise<void> => {
     const store = createCosObjectStore(
       client({
@@ -98,6 +116,46 @@ describe("createCosObjectStore", (): void => {
     expect(calls).toEqual([
       { Body: Buffer.from("x"), Bucket: "bucket", ContentType: "image/jpeg", Key: "private/a.jpg", Region: "ap-shanghai" },
     ]);
+  });
+});
+
+describe("createCredentialSource", (): void => {
+  const issue = (expiresAt: number) => ({ ExpiredTime: expiresAt, SecurityToken: `token-${expiresAt}`, TmpSecretId: "id", TmpSecretKey: "key" });
+
+  test("fetches once and reuses the credentials while they are good", async (): Promise<void> => {
+    let fetched = 0;
+    const source = createCredentialSource(async () => {
+      fetched += 1;
+      return issue(10_000);
+    }, () => 1_000);
+
+    expect((await source()).SecurityToken).toBe("token-10000");
+    await source();
+    expect(fetched).toBe(1);
+  });
+
+  test("fetches again two minutes before they run out", async (): Promise<void> => {
+    let now = 1_000;
+    const expiries = [2_000, 9_000];
+    const source = createCredentialSource(async () => issue(expiries.shift()!), () => now);
+
+    await source();
+    now = 1_879;
+    expect((await source()).ExpiredTime).toBe(2_000);
+    now = 1_880;
+    expect((await source()).ExpiredTime).toBe(9_000);
+  });
+
+  test("does not keep a failure: the next call tries again", async (): Promise<void> => {
+    let attempts = 0;
+    const source = createCredentialSource(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("WX_CLOUD_CREDENTIALS_UNAVAILABLE");
+      return issue(10_000);
+    }, () => 1_000);
+
+    await expect(source()).rejects.toThrow("WX_CLOUD_CREDENTIALS_UNAVAILABLE");
+    expect((await source()).ExpiredTime).toBe(10_000);
   });
 });
 

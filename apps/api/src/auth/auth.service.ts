@@ -128,6 +128,13 @@ export class AuthService {
     return this.loginWithWechatIdentity(await this.wechatConnector.exchangeCode(request.code), metadata);
   }
 
+  /** The login code must have been issued to this openid; otherwise the identity header is not believed. */
+  async assertWechatCodeBelongsTo(request: WechatLoginRequest, openid: string): Promise<void> {
+    if ((await this.wechatConnector.exchangeCode(request.code)).openid !== openid) {
+      throw new UnauthorizedException({ message: "WECHAT_CLOUD_IDENTITY_MISMATCH" });
+    }
+  }
+
   /** Sign in an identity WeChat has already vouched for: an exchanged code, or the cloud hosting headers. */
   async loginWithWechatIdentity(wechatSession: WechatIdentity, metadata: RequestMetadata): Promise<LoginResponse> {
     const now = new Date();

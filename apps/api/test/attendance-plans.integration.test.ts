@@ -1167,6 +1167,15 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)(
         .get(`/report-exports/${id}/file-chunk?offset=0`)
         .auth(auth("worker"), { type: "bearer" })
         .expect(404);
+      // A download that skips the first piece is still a download, and is recorded once however many pieces follow.
+      const downloads = { action: "report.export.downloaded", entityId: id };
+      await database.auditLog.deleteMany({ where: downloads });
+      for (const offset of [1, 2])
+        await request(app.getHttpServer())
+          .get(`/report-exports/${id}/file-chunk?offset=${offset}`)
+          .auth(auth("admin"), { type: "bearer" })
+          .expect(200);
+      expect(await database.auditLog.count({ where: downloads })).toBe(1);
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(bytes as never);
       expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([

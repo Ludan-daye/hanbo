@@ -9,12 +9,15 @@ const single = (headers: Headers, name: string): string => {
 
 /**
  * Who WeChat says is calling. Cloud hosting adds these headers to callContainer requests, and
- * x-wx-source marks a request that really came through WeChat. They can only be trusted while
- * the service's public access is switched off, which the deployment guide requires.
+ * x-wx-source marks a request that came through WeChat. Whether a caller outside WeChat could set
+ * them depends on the platform and on the service's public access being off, so the login does not
+ * rest on them alone: the caller's login code has to name the same person.
  */
-export const wechatCloudIdentity = (headers: Headers): WechatIdentity | null => {
+export const wechatCloudIdentity = (headers: Headers, appId: string): WechatIdentity | null => {
   const openid = single(headers, "x-wx-openid");
   if (openid.length === 0 || single(headers, "x-wx-source").length === 0) return null;
+  const callerAppId = single(headers, "x-wx-appid");
+  if (callerAppId.length > 0 && callerAppId !== appId) return null;
   const unionid = single(headers, "x-wx-unionid");
   return unionid.length === 0 ? { openid } : { openid, unionid };
 };

@@ -211,9 +211,9 @@ corepack pnpm build:weapp:cloud --cloud-env <云托管环境 ID> --cloud-service
 
 产物在 `apps/miniprogram/dist-weapp`，用微信开发者工具上传。这条命令不接受 `--test-login`。
 
-空数据库上的第一位超级管理员：本人先在小程序里登录并填好手机号，再到云托管的 WebShell 执行 `node dist/system/system-admin.cli.js init --phone 13800000000 --name 张三`。`init` 只在还没有任何超级管理员时可用。
+空数据库上的第一位超级管理员：本人先在小程序里登录并填好姓名和手机号，再到云托管的 WebShell 执行 `node dist/system/system-admin.cli.js init --phone 13800000000`。`init` 只在还没有任何超级管理员时可用。
 
-云托管模式下的差别：照片和录像先传到云托管的对象存储，后端取走后删除；图片上传前压到 512 KB 以内；Excel 分块取回；登录凭微信在请求里带的身份。测试服务器和本地联调不受这些影响。
+云托管模式下的差别：照片和录像先传到云托管的对象存储，后端取走后删除；图片上传前压到 512 KB 以内；Excel 分块取回；登录要求微信在请求里带的身份和登录凭证是同一个人。测试服务器和本地联调不受这些影响。
 
 ## 验证
 

@@ -261,9 +261,17 @@ export class ReportExportsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<ReportChunk> {
     const { bytes, job } = await this.finishedFile(userId, id);
     const chunk = reportChunk(bytes, offset, fileName(job));
-    // A download is recorded once, when it starts, however many pieces it takes.
-    if (offset === 0) await this.recordDownload(userId, job);
+    // A download is recorded once however many pieces it takes: at the first piece, or at whichever
+    // piece arrives without a recent record, so starting past the beginning does not go unrecorded.
+    if (offset === 0 || !(await this.downloadRecordedRecently(userId, job.id))) await this.recordDownload(userId, job);
     return chunk;
+  }
+  private async downloadRecordedRecently(userId: string, id: string): Promise<boolean> {
+    // The record's time is the database's clock, so "recent" is asked of the same clock.
+    const recent = await this.database.$queryRaw<
+      readonly { readonly id: string }[]
+    >`SELECT "id" FROM "audit_logs" WHERE "action" = 'report.export.downloaded' AND "actorUserId" = ${userId} AND "entityId" = ${id} AND "createdAt" >= now() - interval '10 minutes' LIMIT 1`;
+    return recent.length > 0;
   }
   private async finishedFile(
     userId: string,

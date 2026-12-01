@@ -2,6 +2,7 @@ import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
 
 import type { ObjectStore } from "../infrastructure/wxcloud/object-store.js";
 
+import { imageContentType } from "./image-content-type.js";
 import type { UploadedMultipartFile } from "./uploads.types.js";
 
 // A photo can come back to the mini program as base64 inside one callContainer response, which
@@ -35,24 +36,31 @@ export class CloudInbox {
     if (this.store === null) throw new BadRequestException({ message: "CLOUD_UPLOAD_NOT_ENABLED" });
     const match = fileIdPattern.exec(fileId);
     const [, bucket, key, name, extension] = match ?? [];
-    const mimetype = extension === undefined ? undefined : contentTypes[extension];
-    if (bucket !== this.bucket || key === undefined || name === undefined || mimetype === undefined) {
+    const declared = extension === undefined ? undefined : contentTypes[extension];
+    if (bucket !== this.bucket || key === undefined || name === undefined || declared === undefined) {
+      // A well-formed id for another bucket usually means WX_CLOUD_BUCKET is set wrong; say so where the operator looks.
+      if (bucket !== undefined && bucket !== this.bucket) {
+        console.warn(JSON.stringify({ configuredBucket: this.bucket, message: "CLOUD_FILE_BUCKET_MISMATCH", receivedBucket: bucket }));
+      }
       throw new BadRequestException({ message: "CLOUD_FILE_ID_INVALID" });
     }
-    const limit = mimetype.startsWith("image/") ? Math.min(maxBytes, CLOUD_IMAGE_MAX_BYTES) : maxBytes;
+    const image = declared.startsWith("image/");
+    const limit = image ? Math.min(maxBytes, CLOUD_IMAGE_MAX_BYTES) : maxBytes;
 
     const size = await this.store.size(key);
-    if (size === null) throw new BadRequestException({ message: "CLOUD_FILE_NOT_FOUND" });
+    if (size === null || size === 0) throw new BadRequestException({ message: "CLOUD_FILE_NOT_FOUND" });
     if (size > limit) {
       await this.discard(key);
       throw new PayloadTooLargeException({ maxBytes: limit, message: "UPLOAD_FILE_TOO_LARGE" });
     }
-    const buffer = await this.store.get(key);
+    const buffer = await this.store.get(key, limit);
     await this.discard(key);
     if (buffer === null) throw new BadRequestException({ message: "CLOUD_FILE_NOT_FOUND" });
     // The object can be replaced between the size check and the read.
     if (buffer.length > limit) throw new PayloadTooLargeException({ maxBytes: limit, message: "UPLOAD_FILE_TOO_LARGE" });
 
+    // A photo is what its bytes say it is: shrinking one on the phone can change its format but not its name.
+    const mimetype = image ? (imageContentType(buffer) ?? declared) : declared;
     return { buffer, mimetype, originalname: name, size: buffer.length };
   }
 

@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   WechatCodeSessionConnector,
   WECHAT_CODE_SESSION_ENDPOINT,
+  fetchWithin,
   type FetchLike
 } from "../src/infrastructure/wechat/wechat-code-session.connector.js";
 
@@ -207,5 +208,24 @@ describe("WechatCodeSessionConnector", (): void => {
     const session = await connector.exchangeCode("dev-worker");
 
     expect(session.openid).toBe("dev-worker");
+  });
+});
+
+describe("fetchWithin", (): void => {
+  test("gives up on WeChat after the limit instead of holding the login open", async (): Promise<void> => {
+    const never: FetchLike = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("aborted by the limit")));
+      });
+
+    await expect(fetchWithin(never, 20)("https://api.weixin.qq.com/sns/jscode2session", { method: "GET" })).rejects.toThrow(
+      "aborted by the limit",
+    );
+  });
+
+  test("leaves a prompt answer alone", async (): Promise<void> => {
+    const prompt: FetchLike = async () => new Response("{}");
+
+    expect(await (await fetchWithin(prompt, 1000)("https://api.weixin.qq.com/x", { method: "GET" })).text()).toBe("{}");
   });
 });

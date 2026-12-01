@@ -77,6 +77,27 @@ describe("CloudInbox", (): void => {
     expect((await inbox.take(fileId(JPEG), 5 * 1024 * 1024)).size).toBe(512 * 1024);
   });
 
+  test("never reads more of an object than the limit, even if it grew after its size was checked", async (): Promise<void> => {
+    const store = createMemoryObjectStore();
+    store.objects.set(VIDEO, Buffer.alloc(50_000));
+    // A tampered client swaps the object between the size check and the read.
+    const inbox = new CloudInbox({ ...store, size: async () => 100 }, BUCKET);
+
+    await expect(inbox.take(fileId(VIDEO), 2048)).rejects.toMatchObject({ status: 413 });
+    expect(store.readLimits).toEqual([2048]);
+  });
+
+  test("goes by what a photo is, not by what it was named", async (): Promise<void> => {
+    // WeChat may hand back a JPEG when asked to shrink a PNG; the upload keeps the name it was given first.
+    const store = createMemoryObjectStore();
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    store.objects.set("inbox/0123456789abcdef0123.png", jpeg);
+
+    const file = await new CloudInbox(store, BUCKET).take(fileId("inbox/0123456789abcdef0123.png"), 1024);
+
+    expect(file.mimetype).toBe("image/jpeg");
+  });
+
   test("lets a video use the endpoint's full limit", async (): Promise<void> => {
     const store = createMemoryObjectStore();
     store.objects.set(VIDEO, Buffer.alloc(CLOUD_IMAGE_MAX_BYTES + 1));
