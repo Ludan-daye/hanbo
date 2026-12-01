@@ -2,6 +2,7 @@ import Taro from "@tarojs/taro";
 
 import { messageForApiError, withSupportPhone } from "./error-messages";
 import { noteWrite } from "./read-cache";
+import { transportFailureMessage, type Transport } from "./transport";
 
 export type RequestOptions = {
   readonly method?: "GET" | "POST" | "PUT" | "DELETE";
@@ -44,7 +45,7 @@ const clearTokens = (): void => {
   Taro.removeStorageSync("refreshToken");
 };
 
-export const createApiClient = (baseUrl: string): ApiClient => {
+export const createApiClient = (transport: Transport): ApiClient => {
   let pendingRefresh: PendingRefresh | null = null;
 
   const send = async (
@@ -52,8 +53,8 @@ export const createApiClient = (baseUrl: string): ApiClient => {
     options: RequestOptions,
     accessToken: string,
   ): Promise<ApiResponse> =>
-    Taro.request({
-      url: `${baseUrl}${path}`,
+    transport({
+      path,
       method: options.method ?? "GET",
       data: options.data,
       header:
@@ -61,7 +62,7 @@ export const createApiClient = (baseUrl: string): ApiClient => {
           ? { Authorization: `Bearer ${accessToken}` }
           : {},
     }).catch((cause: unknown): never => {
-      throw new ApiError(0, "网络连接未完成，请检查网络后重试。", cause);
+      throw new ApiError(0, transportFailureMessage(cause), cause);
     });
 
   const assertCurrentSession = (session: RequestSession): void => {
