@@ -15,6 +15,7 @@ import {
   grantSystemAdmin,
   listSystemAdmins,
   revokeSystemAdmin,
+  initFirstSystemAdmin,
   runSystemAdminCommand,
 } from "../src/system/system-admins.js";
 import type { SystemAccountDetail, SystemAccountPage } from "../src/system/system.types.js";
@@ -294,6 +295,46 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)(
         ["SYSTEM_ADMIN_REVOKED", users.otherSystem, null],
       ]);
       expect(logs[0]!.metadata).toMatchObject({ managerProfileId, source: "cli" });
+    });
+
+    test("the server command makes the first super administrator on an empty platform, and only the first", async (): Promise<void> => {
+      const out: string[] = [];
+      const output = { error: (line: string) => out.push(`ERR ${line}`), log: (line: string) => out.push(line) };
+      const everySuperAdmin = { role: { code: "SYSTEM_ADMIN" }, scopeType: "GLOBAL" } as const;
+      // While anyone holds the role, new ones are appointed in the app or with grant, never created here.
+      await expect(initFirstSystemAdmin(database, "13930000005", "未绑子")).rejects.toMatchObject({ code: "SYSTEM_ADMIN_EXISTS" });
+
+      const existing = await database.userRole.findMany({ where: everySuperAdmin });
+      await database.userRole.deleteMany({ where: everySuperAdmin });
+      try {
+        await expect(initFirstSystemAdmin(database, "13930000009", "没这个人")).rejects.toMatchObject({ code: "ACCOUNT_NOT_FOUND" });
+        await expect(initFirstSystemAdmin(database, "13930000003", "管理壬")).rejects.toMatchObject({ code: "ACCOUNT_ALREADY_BOUND" });
+        await database.user.update({ where: { id: users.unbound }, data: { status: "DISABLED" } });
+        await expect(initFirstSystemAdmin(database, "13930000005", "未绑子")).rejects.toMatchObject({ code: "ACCOUNT_DISABLED" });
+        await database.user.update({ where: { id: users.unbound }, data: { status: "ACTIVE" } });
+        expect(await runSystemAdminCommand(["init", "--phone", "13930000005"], database, output)).toBe(2);
+        expect(await database.managerProfile.count({ where: { userId: users.unbound } })).toBe(0);
+
+        expect(await runSystemAdminCommand(["init", "--phone", "13930000005", "--name", "张三"], database, output)).toBe(0);
+
+        expect(out.at(-1)).toBe("已把 张三 设为首位超级管理员。");
+        const account = await database.user.findUniqueOrThrow({ where: { id: users.unbound }, include: { managerProfile: true } });
+        expect(account).toMatchObject({ isBound: true, managerProfile: { name: "张三", phone: "13930000005", status: "ACTIVE" } });
+        expect((await listSystemAdmins(database)).map((row) => row.userId)).toEqual([users.unbound]);
+        const log = await database.auditLog.findFirstOrThrow({ where: { action: "SYSTEM_ADMIN_GRANTED", entityId: users.unbound } });
+        expect(log).toMatchObject({ actorUserId: null, metadata: { first: true, managerProfileId: account.managerProfile!.id, source: "cli" } });
+        // The account can now use the platform.
+        tokens.set("unbound", await tokenFor(users.unbound));
+        await as("unbound").get("/system/accounts").expect(200);
+
+        expect(await runSystemAdminCommand(["init", "--phone", "13930000004", "--name", "工人癸"], database, output)).toBe(1);
+        expect(out.at(-1)).toMatch(/^ERR SYSTEM_ADMIN_EXISTS/);
+      } finally {
+        await database.userRole.deleteMany({ where: { ...everySuperAdmin, userId: users.unbound } });
+        await database.managerProfile.deleteMany({ where: { userId: users.unbound } });
+        await database.user.update({ where: { id: users.unbound }, data: { isBound: false, status: "ACTIVE" } });
+        await database.userRole.createMany({ data: existing });
+      }
     });
   },
 );
