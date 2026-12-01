@@ -9,13 +9,14 @@ import { STORAGE_PORT, type StoragePort } from "../infrastructure/storage/storag
 import { createCosObjectStore, createWxCloudCosClient } from "../infrastructure/wxcloud/cos-object-store.js";
 import { OBJECT_STORE, type ObjectStore } from "../infrastructure/wxcloud/object-store.js";
 
+import { CloudInbox } from "./cloud-inbox.js";
 import { UploadsController } from "./uploads.controller.js";
 import { UploadsService } from "./uploads.service.js";
 
 @Module({
   imports: [AuthModule],
   controllers: [UploadsController],
-  exports: [UploadsService, STORAGE_PORT],
+  exports: [UploadsService, STORAGE_PORT, CloudInbox],
   providers: [
     UploadsService,
     {
@@ -26,6 +27,11 @@ import { UploadsService } from "./uploads.service.js";
           ? createCosObjectStore(createWxCloudCosClient(fetch), env.WX_CLOUD_BUCKET, env.WX_CLOUD_REGION)
           : null,
       inject: [API_ENV]
+    },
+    {
+      provide: CloudInbox,
+      useFactory: (store: ObjectStore | null, env: ApiEnv): CloudInbox => new CloudInbox(store, env.WX_CLOUD_BUCKET),
+      inject: [OBJECT_STORE, API_ENV]
     },
     {
       provide: STORAGE_PORT,

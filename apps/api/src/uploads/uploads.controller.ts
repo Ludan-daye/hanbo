@@ -6,12 +6,12 @@ import {
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
-import { FileInterceptor } from "@nestjs/platform-express";
 
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { AccessTokenGuard } from "../auth/access-token.guard.js";
 
+import { UploadFileInterceptor } from "./upload-file.interceptor.js";
 import { UploadsService } from "./uploads.service.js";
 import type { UploadedMultipartFile, UploadResponse } from "./uploads.types.js";
 
@@ -26,7 +26,7 @@ export class UploadsController {
   @Post()
   @UseGuards(AccessTokenGuard)
   @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: maxUploadSizeBytes } }),
+    UploadFileInterceptor(maxUploadSizeBytes),
   )
   async upload(
     @CurrentUser() user: AuthenticatedUser,

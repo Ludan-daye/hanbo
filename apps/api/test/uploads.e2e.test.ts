@@ -11,7 +11,10 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { AuthModule } from "../src/auth/auth.module.js";
 import { PrismaService } from "../src/infrastructure/database/prisma.service.js";
+import { OBJECT_STORE } from "../src/infrastructure/wxcloud/object-store.js";
 import { UploadsModule } from "../src/uploads/uploads.module.js";
+
+import { createMemoryObjectStore } from "./support/memory-object-store.js";
 
 type UserStatusValue = "ACTIVE" | "DISABLED";
 
@@ -63,13 +66,19 @@ const applyTestEnv = (uploadsDir: string): void => {
   process.env.WECHAT_APP_SECRET = "wechat-app-secret";
 };
 
-const createApp = async (prisma: UploadsPrismaTestDouble): Promise<INestApplication> => {
-  const moduleRef = await Test.createTestingModule({
+const createApp = async (
+  prisma: UploadsPrismaTestDouble,
+  cloudBucket?: ReturnType<typeof createMemoryObjectStore>
+): Promise<INestApplication> => {
+  const builder = Test.createTestingModule({
     imports: [AuthModule, UploadsModule]
   })
     .overrideProvider(PrismaService)
-    .useValue(prisma)
-    .compile();
+    .useValue(prisma);
+  const moduleRef = await (cloudBucket === undefined
+    ? builder
+    : builder.overrideProvider(OBJECT_STORE).useValue(cloudBucket)
+  ).compile();
   const app = moduleRef.createNestApplication();
   await app.listen(0, "127.0.0.1");
   return app;
@@ -110,6 +119,47 @@ describe("POST /uploads", (): void => {
       app = undefined;
     }
     await rm(uploadsDir, { force: true, recursive: true });
+    delete process.env.WX_CLOUD_RUN;
+    delete process.env.WX_CLOUD_BUCKET;
+  });
+
+  test("takes a photo the mini program left in the cloud inbox and answers as for a multipart upload", async (): Promise<void> => {
+    process.env.WX_CLOUD_RUN = "true";
+    process.env.WX_CLOUD_BUCKET = "7072-prod-1300000000";
+    const bucket = createMemoryObjectStore();
+    const data = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    bucket.objects.set("inbox/0123456789abcdef0123.jpg", data);
+    seedSession(prisma, "user-1", "session-1");
+    app = await createApp(prisma, bucket);
+    const token = await createAccessToken(app, "user-1", "session-1");
+
+    const response = await request(app.getHttpServer())
+      .post("/uploads")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ fileId: "cloud://prod-2g8k.7072-prod-1300000000/inbox/0123456789abcdef0123.jpg" })
+      .expect(201);
+
+    expect(response.body.objectKey).toMatch(/^uploads\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\.jpg$/);
+    expect(response.body).toMatchObject({
+      contentType: "image/jpeg",
+      hash: createHash("sha256").update(data).digest("hex"),
+      sizeBytes: 4
+    });
+    expect([...bucket.objects.keys()]).toEqual([`private/${response.body.objectKey}`]);
+  });
+
+  test("refuses a cloud file id on a server that keeps files on disk", async (): Promise<void> => {
+    seedSession(prisma, "user-1", "session-1");
+    app = await createApp(prisma);
+    const token = await createAccessToken(app, "user-1", "session-1");
+
+    const response = await request(app.getHttpServer())
+      .post("/uploads")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ fileId: "cloud://prod-2g8k.7072-prod-1300000000/inbox/0123456789abcdef0123.jpg" })
+      .expect(400);
+
+    expect(response.body.message).toBe("CLOUD_UPLOAD_NOT_ENABLED");
   });
 
   test("stores a jpeg, returns objectKey/hash/sizeBytes/contentType, and the file lands on disk", async (): Promise<void> => {

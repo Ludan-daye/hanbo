@@ -11,7 +11,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
-import { FileInterceptor } from "@nestjs/platform-express";
 import { z } from "zod";
 
 import { AccessTokenGuard } from "../auth/access-token.guard.js";
@@ -19,6 +18,7 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { PermissionsGuard } from "../authorization/permissions.guard.js";
 import { RequirePermission } from "../authorization/require-permission.decorator.js";
+import { UploadFileInterceptor } from "../uploads/upload-file.interceptor.js";
 import type { UploadedMultipartFile } from "../uploads/uploads.types.js";
 
 import { FaceService } from "./face.service.js";
@@ -64,7 +64,7 @@ export class FaceController {
   @Post("me/liveness-tests/:sessionId/video")
   @UseGuards(AccessTokenGuard)
   @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: 5 * 1024 * 1024 } }),
+    UploadFileInterceptor(5 * 1024 * 1024),
   )
   async verifyLivenessTest(
     @CurrentUser() user: AuthenticatedUser,
@@ -86,7 +86,7 @@ export class FaceController {
   @Post("me")
   @UseGuards(AccessTokenGuard)
   @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: 2 * 1024 * 1024 } }),
+    UploadFileInterceptor(2 * 1024 * 1024),
   )
   async enroll(
     @CurrentUser() user: AuthenticatedUser,

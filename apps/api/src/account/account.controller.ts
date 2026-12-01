@@ -11,7 +11,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
-import { FileInterceptor } from "@nestjs/platform-express";
 import { z } from "zod";
 import type { WorkerRegistration } from "@construction/domain";
 
@@ -19,6 +18,7 @@ import { AllowIncompleteAccount } from "../auth/account-onboarding.js";
 import { AccessTokenGuard } from "../auth/access-token.guard.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
+import { UploadFileInterceptor } from "../uploads/upload-file.interceptor.js";
 import type { UploadedMultipartFile } from "../uploads/uploads.types.js";
 import { parseAccountProfileRequest } from "./account-body.parsers.js";
 import { AccountService } from "./account.service.js";
@@ -91,7 +91,7 @@ export class AccountController {
 
   @Post("avatar")
   @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: 2 * 1024 * 1024 } }),
+    UploadFileInterceptor(2 * 1024 * 1024),
   )
   async setAvatar(
     @CurrentUser() user: AuthenticatedUser,
