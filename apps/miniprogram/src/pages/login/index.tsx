@@ -1,7 +1,8 @@
-import { View } from "@tarojs/components";
+import { Image, View } from "@tarojs/components";
 import Taro, { useDidShow } from "@tarojs/taro";
 import { useEffect, useState } from "react";
 
+import logo from "../../assets/brand/logo.png";
 import {
   AppHeader,
   Button,
@@ -156,7 +157,7 @@ export default function Login(): JSX.Element {
   const problem: string | null = error ?? sessionError;
   return (
     <Screen header={<AppHeader title="" />}>
-      <View className="login-logo">瀚</View>
+      <Image className="login-logo" src={logo} mode="aspectFit" />
       <Say
         title="瀚渤智慧工地"
         sub={

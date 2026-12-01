@@ -1,18 +1,14 @@
 // 登录页。公共样式在 components/ui/kit.scss，这里只有这一页独有的三样：
-// 橙色的标志（这一屏唯一的橙色）、两个用工入口、演示身份列表的分隔线。
+// 公司标志（图里的橙色就是这一屏唯一的橙色）、两个用工入口、演示身份列表的分隔线。
+// 标志原图和微信头像版在 docs/design/brand/。
 
 .login-logo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   width: 168rpx;
   height: 168rpx;
   margin: 90rpx 0 0 12rpx;
   border-radius: var(--r-sign);
-  background: var(--hi);
-  color: var(--k);
-  font-size: 80rpx;
-  font-weight: 900;
+  background: var(--sheet);
 }
 
 .login-entries {
