@@ -4,6 +4,12 @@
 set -eu
 cd /app/apps/api
 
+# 数据库在公网上时，DATABASE_CA_CERT_BASE64 带着数据库证书机构的证书。写成文件后，
+# DATABASE_URL 里的 sslcert=/tmp/hanbo-db-ca.crt&sslaccept=strict 才能核对连上的确实是我们的数据库。
+if [ -n "${DATABASE_CA_CERT_BASE64:-}" ]; then
+  printf '%s' "$DATABASE_CA_CERT_BASE64" | base64 -d > /tmp/hanbo-db-ca.crt
+fi
+
 echo '{"event":"database_migrate_start"}'
 ./node_modules/.bin/prisma migrate deploy
 

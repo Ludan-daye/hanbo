@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the Hanbo production database
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/bin/bash /opt/hanbo-prod-db/backup.sh
