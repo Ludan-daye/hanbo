@@ -62,6 +62,8 @@ export const transportFailureMessage = (cause: unknown): string => {
   );
 };
 
-export const transport: Transport = CLOUD_RUN
-  ? createCloudTransport(CLOUD_ENV, CLOUD_SERVICE)
-  : createHttpTransport(API_BASE_URL);
+/** The transport this build was configured for. Chosen on first use, so the demo build never needs one. */
+export const defaultTransport = (): Transport =>
+  CLOUD_RUN
+    ? createCloudTransport(CLOUD_ENV, CLOUD_SERVICE)
+    : createHttpTransport(API_BASE_URL);
