@@ -113,6 +113,18 @@ const createWechatError = (
     isRetryable
   );
 
+/** Node's fetch reports every failure as "fetch failed" and keeps the actual reason one level down. */
+const underlyingReason = (error: unknown): { readonly code?: string; readonly message: string } | null => {
+  const cause: unknown = error instanceof Error ? error.cause : undefined;
+
+  if (!(cause instanceof Error)) {
+    return null;
+  }
+
+  const code: unknown = "code" in cause ? cause.code : undefined;
+  return { ...(typeof code === "string" ? { code } : {}), message: cause.message };
+};
+
 const createNetworkError = (
   error: unknown,
   requestContext: WechatCodeSessionRequestContext,
@@ -122,7 +134,8 @@ const createNetworkError = (
     JSON.stringify({
       cause: {
         message: error instanceof Error ? error.message : String(error),
-        name: error instanceof Error ? error.name : "UnknownError"
+        name: error instanceof Error ? error.name : "UnknownError",
+        reason: underlyingReason(error)
       },
       message,
       request: requestContext,

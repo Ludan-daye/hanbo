@@ -147,6 +147,18 @@ describe("WechatCodeSessionConnector", (): void => {
     expect(callCount).toBe(6);
   });
 
+  test("reports why the connection failed, which Node's fetch keeps in the cause", async (): Promise<void> => {
+    const connector = createConnector(async (): Promise<Response> => {
+      throw new TypeError("fetch failed", {
+        cause: Object.assign(new Error("self-signed certificate in certificate chain"), { code: "SELF_SIGNED_CERT_IN_CHAIN" })
+      });
+    });
+
+    await expect(connector.exchangeCode("login-code-1")).rejects.toThrow(/SELF_SIGNED_CERT_IN_CHAIN/);
+    await expect(connector.exchangeCode("login-code-1")).rejects.toThrow(/self-signed certificate in certificate chain/);
+    await expect(connector.exchangeCode("login-code-1")).rejects.not.toThrow(/app-secret/);
+  });
+
   test("retries response body read failures with request context", async (): Promise<void> => {
     let callCount = 0;
     const connector = new WechatCodeSessionConnector({

@@ -21,5 +21,15 @@ if [ "${SKIP_DB_SEED:-false}" != "true" ]; then
   ./node_modules/.bin/tsx prisma/seed.ts
 fi
 
+# 打开了“开放接口服务”的云托管会接管容器发往 api.weixin.qq.com 的请求，用的是它在容器里生成的自签名证书。
+# Node 自带根证书，不认系统证书库，官方文档要求用这个变量指给它；否则登录时向微信核对登录凭证会因为
+# 证书校验失败而报错。证书不存在时 Node 只打印一行警告，不影响启动。
+export NODE_EXTRA_CA_CERTS=/app/cert/certificate.crt
+if [ -f "$NODE_EXTRA_CA_CERTS" ]; then
+  echo '{"event":"platform_certificate_present"}'
+else
+  echo '{"event":"platform_certificate_absent"}'
+fi
+
 echo '{"event":"api_start"}'
 exec node dist/main.js
