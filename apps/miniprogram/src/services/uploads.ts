@@ -1,11 +1,10 @@
-import Taro from "@tarojs/taro";
-
-import { API_BASE_URL, FRONTEND_DEMO } from "../config/env";
+import { FRONTEND_DEMO } from "../config/env";
 
 import { ApiError } from "./apiClient";
 import { fetchMe } from "./auth";
 import { demoUploadImage } from "./demo/client";
 import { messageForApiError } from "./error-messages";
+import { sendFile } from "./file-transfer";
 
 export type UploadResult = {
   readonly contentType: string;
@@ -20,14 +19,10 @@ export const uploadImage = async (
   if (FRONTEND_DEMO) return demoUploadImage(localFilePath);
   // 先走一次普通请求，让过期的登录态在上传前完成刷新。
   await fetchMe();
-  const accessToken = String(Taro.getStorageSync("accessToken") || "");
-  const res = await Taro.uploadFile({
+  const res = await sendFile({
+    path: "/uploads",
     filePath: localFilePath,
-    header:
-      accessToken.length > 0 ? { Authorization: `Bearer ${accessToken}` } : {},
-    name: "file",
-    url: `${API_BASE_URL}/uploads`,
-    withCredentials: false,
+    kind: "image",
   });
 
   if (res.statusCode < 200 || res.statusCode >= 300) {

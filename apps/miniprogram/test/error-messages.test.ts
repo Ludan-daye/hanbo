@@ -14,6 +14,14 @@ describe("messageForApiError", () => {
     expect(messageForApiError(400, "UPLOAD_CONTENT_TYPE_NOT_ALLOWED")).toContain("JPG");
   });
 
+  it("explains what went wrong on WeChat cloud hosting without the server's wording", () => {
+    expect(messageForApiError(400, "CLOUD_FILE_NOT_FOUND")).toBe("上传的文件没有收到，请重新上传。");
+    expect(messageForApiError(400, "CLOUD_FILE_ID_INVALID")).toBe("上传的文件无法识别，请重新上传。");
+    expect(messageForApiError(400, "CLOUD_UPLOAD_NOT_ENABLED")).toBe("当前服务不支持这种上传方式，请联系管理员。");
+    expect(messageForApiError(401, "WECHAT_CLOUD_IDENTITY_MISSING")).toBe("未能确认微信身份，请关闭小程序后重新打开。");
+    expect(messageForApiError(400, "REPORT_CHUNK_OFFSET_INVALID")).toBe("报表下载中断，请重试。");
+  });
+
   it("passes through server-side Chinese messages below 500", () => {
     expect(messageForApiError(409, "违规时间不在该人员在场期间")).toBe(
       "违规时间不在该人员在场期间",

@@ -32,7 +32,7 @@ const CLOUD_TIMEOUT_MS = 15_000;
 export const createCloudTransport =
   (env: string, service: string): Transport =>
   async ({ path, method, data, header }) => {
-    const response = await cloudApi().callContainer({
+    const response = await cloudApi("callContainer")({
       config: { env },
       path,
       method,

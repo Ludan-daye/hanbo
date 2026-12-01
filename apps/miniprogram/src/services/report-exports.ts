@@ -1,7 +1,8 @@
 import Taro from "@tarojs/taro";
-import { API_BASE_URL, ACCESS_TOKEN_KEY } from "../config/env";
+import { API_BASE_URL, ACCESS_TOKEN_KEY, CLOUD_RUN } from "../config/env";
 import { apiClient } from "./client";
 import { fetchMe } from "./auth";
+import { saveChunks, type FileChunk } from "./file-transfer";
 
 export type ExportScope = "PROJECT" | "TEAM" | "COMPANY";
 export type ExportInput = {
@@ -32,6 +33,17 @@ export const fetchReportExports = (
     { method: "GET" },
   );
 export const openReportExport = async (job: ReportExport): Promise<void> => {
+  // 云托管一次响应装不下整个文件：分块取回，在本机拼好再打开。
+  if (CLOUD_RUN) {
+    const filePath = await saveChunks(job.fileName, (offset) =>
+      apiClient.request<FileChunk>(
+        `/report-exports/${encodeURIComponent(job.id)}/file-chunk?offset=${offset}`,
+        { method: "GET" },
+      ),
+    );
+    await Taro.openDocument({ filePath, fileType: "xlsx", showMenu: true });
+    return;
+  }
   await fetchMe();
   const token = String(Taro.getStorageSync(ACCESS_TOKEN_KEY) || "");
   const url = `${API_BASE_URL}/report-exports/${encodeURIComponent(job.id)}/file`;

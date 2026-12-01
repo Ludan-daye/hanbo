@@ -30,18 +30,19 @@ export class CloudUnavailableError extends Error {
   }
 }
 
-export const cloudApi = (): CloudApi => {
+/** One wx.cloud method, or the reason it cannot be used. */
+export const cloudApi = <Name extends keyof CloudApi>(name: Name): CloudApi[Name] => {
   const cloud = (Taro as unknown as { readonly cloud?: Partial<CloudApi> }).cloud;
-  if (cloud === undefined || typeof cloud.callContainer !== "function")
-    throw new CloudUnavailableError();
-  return cloud as CloudApi;
+  const method = cloud?.[name];
+  if (typeof method !== "function") throw new CloudUnavailableError();
+  return method.bind(cloud) as CloudApi[Name];
 };
 
 /** Once at launch, before the first request. A WeChat that is too old is reported by that request instead. */
 export const initCloud = (): void => {
   if (!CLOUD_RUN) return;
   try {
-    cloudApi().init({ env: CLOUD_ENV });
+    cloudApi("init")({ env: CLOUD_ENV });
   } catch (reason: unknown) {
     console.warn("CLOUD_INIT_FAILED", reason);
   }

@@ -1,13 +1,13 @@
-import Taro from "@tarojs/taro";
 import type {
   WorkerRegistration,
   WorkerRegistrationStatus,
 } from "@construction/domain";
 
-import { ACCESS_TOKEN_KEY, API_BASE_URL, FRONTEND_DEMO } from "../config/env";
+import { FRONTEND_DEMO } from "../config/env";
 import { fetchMe } from "./auth";
 import { apiClient } from "./client";
 import { readDemoPhoto } from "./demo/photo";
+import { sendFile } from "./file-transfer";
 import { noteWrite } from "./read-cache";
 
 export type AccountProfile = {
@@ -61,13 +61,10 @@ export const saveAccountAvatar = async (
     });
   }
   await fetchMe();
-  const token: string = String(Taro.getStorageSync(ACCESS_TOKEN_KEY) || "");
-  const response = await Taro.uploadFile({
-    url: `${API_BASE_URL}/account/avatar`,
-    name: "file",
+  const response = await sendFile({
+    path: "/account/avatar",
     filePath,
-    header: { Authorization: `Bearer ${token}` },
-    withCredentials: false,
+    kind: "image",
   });
   if (response.statusCode === 413)
     throw new Error("头像不能超过 2MB，请选择较小的图片。");

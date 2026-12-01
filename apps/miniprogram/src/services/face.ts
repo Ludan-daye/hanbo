@@ -1,6 +1,4 @@
-import Taro from "@tarojs/taro";
-
-import { API_BASE_URL, FRONTEND_DEMO } from "../config/env";
+import { FRONTEND_DEMO } from "../config/env";
 import { readDemoPhoto } from "./demo/photo";
 import { demoEnrollFace } from "./demo/client";
 import { apiClient } from "./client";
@@ -9,6 +7,7 @@ import type { AttendanceLocation } from "./geofence";
 import type { AttendancePointCode } from "./me.types";
 import { ApiError } from "./apiClient";
 import { messageForApiError } from "./error-messages";
+import { sendFile } from "./file-transfer";
 import { noteWrite } from "./read-cache";
 
 export type FaceProfile = {
@@ -88,35 +87,61 @@ export const fetchVideoFaceResult = async (
     { method: "GET" },
   );
 
+const pause = (milliseconds: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+/**
+ * 云托管的请求最长等 15 秒，核验偶尔更久。请求超时不等于核验失败：服务端会把它做完。
+ * 这里改为查结果，每 2 秒一次，最多 10 次；服务端根本没收到录像时把原来的错误交回去，由用户重试。
+ */
+export const settleAfterTimeout = async <Result extends CompletedFaceSession>(
+  reason: unknown,
+  fetchResult: () => Promise<Result>,
+  wait: (milliseconds: number) => Promise<void> = pause,
+): Promise<Result> => {
+  if (!(reason instanceof ApiError) || reason.statusCode !== 0) throw reason;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await wait(2000);
+    const current = await fetchResult();
+    if (current.status === "PENDING") break;
+    if (current.status !== "VERIFYING") return current;
+  }
+  throw reason;
+};
+
 export const uploadFaceVideo = async (
   projectId: string,
   pointCode: AttendancePointCode,
   sessionId: string,
   filePath: string,
 ): Promise<CompletedFaceSession> => {
-  const body: unknown = await uploadFaceVideoFile(
-    `/attendance/projects/${projectId}/face-verifications/${sessionId}/video`,
-    filePath,
-    { pointCode },
-  );
-  return parseFaceSessionResult(body);
+  try {
+    return parseFaceSessionResult(
+      await uploadFaceVideoFile(
+        `/attendance/projects/${projectId}/face-verifications/${sessionId}/video`,
+        filePath,
+        { pointCode },
+      ),
+    );
+  } catch (reason: unknown) {
+    return settleAfterTimeout(reason, () =>
+      fetchVideoFaceResult(projectId, pointCode, sessionId),
+    );
+  }
 };
 
 const uploadFaceVideoFile = async (
   path: string,
   filePath: string,
-  formData: { readonly pointCode?: AttendancePointCode },
+  formData: Readonly<Record<string, string>>,
 ): Promise<unknown> => {
   await fetchMe();
-  const token: string = String(Taro.getStorageSync("accessToken") || "");
-  const response = await Taro.uploadFile({
-    url: `${API_BASE_URL}${path}`,
+  const response = await sendFile({
+    path,
     filePath,
-    name: "file",
-    formData,
-    header: { Authorization: `Bearer ${token}` },
+    kind: "video",
+    fields: formData,
     timeout: 120_000,
-    withCredentials: false,
   });
   const body: unknown = JSON.parse(response.data);
   if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -205,14 +230,19 @@ export const fetchLivenessTestResult = async (
 export const uploadLivenessTestVideo = async (
   sessionId: string,
   filePath: string,
-): Promise<FaceLivenessTestResult> =>
-  parseLivenessTestResult(
-    await uploadFaceVideoFile(
-      `/face-profiles/me/liveness-tests/${sessionId}/video`,
-      filePath,
-      {},
-    ),
-  );
+): Promise<FaceLivenessTestResult> => {
+  try {
+    return parseLivenessTestResult(
+      await uploadFaceVideoFile(
+        `/face-profiles/me/liveness-tests/${sessionId}/video`,
+        filePath,
+        {},
+      ),
+    );
+  } catch (reason: unknown) {
+    return settleAfterTimeout(reason, () => fetchLivenessTestResult(sessionId));
+  }
+};
 
 export const faceStatusLabel = (status: string): string =>
   ({
@@ -235,14 +265,11 @@ export const enrollMyFace = async (
     return profile;
   }
   await fetchMe();
-  const accessToken = String(Taro.getStorageSync("accessToken") || "");
-  const response = await Taro.uploadFile({
-    url: `${API_BASE_URL}/face-profiles/me`,
+  const response = await sendFile({
+    path: "/face-profiles/me",
     filePath,
-    name: "file",
-    formData: { consentVersion },
-    header: { Authorization: `Bearer ${accessToken}` },
-    withCredentials: false,
+    kind: "image",
+    fields: { consentVersion },
   });
   if (response.statusCode < 200 || response.statusCode >= 300) {
     if (response.statusCode === 413)
