@@ -43,6 +43,18 @@ export const normalizeWorkerRegistration = (
   payrollBankCard: value.payrollBankCard.replace(/\s/g, ""),
 });
 
+/** The 18th character of a resident ID number, from its first 17 digits. */
+export const idNumberCheckDigit = (first17: string): string => {
+  const weights: readonly number[] = [
+    7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2,
+  ];
+  const sum: number = weights.reduce(
+    (total, weight, index) => total + Number(first17[index]) * weight,
+    0,
+  );
+  return "10X98765432"[sum % 11]!;
+};
+
 export const validIdNumber = (id: string): boolean => {
   if (!/^[1-9]\d{16}[\dX]$/.test(id)) return false;
   const birthDate: string = `${id.slice(6, 10)}-${id.slice(10, 12)}-${id.slice(12, 14)}`;
@@ -52,14 +64,7 @@ export const validIdNumber = (id: string): boolean => {
     parsed.toISOString().slice(0, 10) !== birthDate
   )
     return false;
-  const weights: readonly number[] = [
-    7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2,
-  ];
-  const sum: number = weights.reduce(
-    (total, weight, index) => total + Number(id[index]) * weight,
-    0,
-  );
-  return "10X98765432"[sum % 11] === id[17];
+  return idNumberCheckDigit(id.slice(0, 17)) === id[17];
 };
 
 /** Validate declarations, without claiming identity or bank ownership verification. */
