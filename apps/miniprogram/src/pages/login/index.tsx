@@ -1,3 +1,4 @@
+import { SANDBOX_ACCOUNTS } from "@construction/domain";
 import { Image, View } from "@tarojs/components";
 import Taro, { useDidShow } from "@tarojs/taro";
 import { useEffect, useState } from "react";
@@ -96,6 +97,7 @@ export default function Login(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [workEntry, setWorkEntry] = useState<WorkEntry | null>(null);
   const [showTestAccounts, setShowTestAccounts] = useState<boolean>(true);
+  const [showFreeAccounts, setShowFreeAccounts] = useState<boolean>(false);
   const redirectForPhase = (): void => {
     if (!Taro.getStorageSync(ACCESS_TOKEN_KEY)) return;
     const url = sessionEntryUrl(phase);
@@ -143,6 +145,12 @@ export default function Login(): JSX.Element {
       prepareDemoWorkerPreview();
       await devLogin("dev-worker");
     }, "worker-preview");
+  };
+  const signInFree = (code: string): void => {
+    void signIn(async (): Promise<void> => {
+      clearWorkEntry();
+      await loginTestAccount(code);
+    }, code);
   };
   const signInRole = (code: TestAccountCode): void => {
     void signIn(async (): Promise<void> => {
@@ -268,6 +276,44 @@ export default function Login(): JSX.Element {
                 <Notice>选一个测试身份登录，操作会保存到测试库。</Notice>
               ) : null}
             </View>
+          ) : null}
+          {TEST_LOGIN_ENABLED ? (
+            <>
+              <View
+                className="login-test-toggle"
+                onClick={() => {
+                  if (busy === null) setShowFreeAccounts((current) => !current);
+                }}
+              >
+                <SectionTitle action={showFreeAccounts ? "收起" : "展开"}>
+                  自由账号
+                </SectionTitle>
+              </View>
+              {showFreeAccounts ? (
+                <View className="m-fade">
+                  <Notice>
+                    等级不锁定，可以任命成任何职级，之后照样能登录。员工已在示例工地一号；新人没加入项目，管理员按姓名和手机号添加后生成邀请码给他绑定。
+                  </Notice>
+                  <Sheet>
+                    {SANDBOX_ACCOUNTS.map((account) => (
+                      <View
+                        key={account.code}
+                        className={`login-role ui-press${busy === account.code ? " login-role--busy" : ""}`}
+                        {...PRESS}
+                        onClick={() => signInFree(account.code)}
+                      >
+                        <Row
+                          icon="user"
+                          title={busy === account.code ? "正在进入…" : account.name}
+                          sub={`${account.phone}，${account.joined ? "示例工地一号的工人" : "未加入项目，测邀请用"}`}
+                          chevron
+                        />
+                      </View>
+                    ))}
+                  </Sheet>
+                </View>
+              ) : null}
+            </>
           ) : null}
         </>
       ) : null}
