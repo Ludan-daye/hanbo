@@ -5,6 +5,12 @@ export const WECHAT_CODE_SESSION_ENDPOINT = "https://api.weixin.qq.com/sns/jscod
 export type FetchLike = (input: string | URL, init: RequestInit) => Promise<Response>;
 export type SleepLike = (milliseconds: number) => Promise<void>;
 
+/** The same fetch, abandoned after a time limit so a request that never answers cannot hold its caller. */
+export const fetchWithin =
+  (fetchImplementation: FetchLike, milliseconds: number): FetchLike =>
+  async (input: string | URL, init: RequestInit): Promise<Response> =>
+    fetchImplementation(input, { ...init, signal: AbortSignal.timeout(milliseconds) });
+
 export type WechatCodeSessionWarningLogger = {
   readonly warn: (fields: Record<string, unknown>) => void;
 };
@@ -107,6 +113,18 @@ const createWechatError = (
     isRetryable
   );
 
+/** Node's fetch reports every failure as "fetch failed" and keeps the actual reason one level down. */
+const underlyingReason = (error: unknown): { readonly code?: string; readonly message: string } | null => {
+  const cause: unknown = error instanceof Error ? error.cause : undefined;
+
+  if (!(cause instanceof Error)) {
+    return null;
+  }
+
+  const code: unknown = "code" in cause ? cause.code : undefined;
+  return { ...(typeof code === "string" ? { code } : {}), message: cause.message };
+};
+
 const createNetworkError = (
   error: unknown,
   requestContext: WechatCodeSessionRequestContext,
@@ -116,7 +134,8 @@ const createNetworkError = (
     JSON.stringify({
       cause: {
         message: error instanceof Error ? error.message : String(error),
-        name: error instanceof Error ? error.name : "UnknownError"
+        name: error instanceof Error ? error.name : "UnknownError",
+        reason: underlyingReason(error)
       },
       message,
       request: requestContext,

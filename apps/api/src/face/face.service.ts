@@ -39,6 +39,7 @@ import {
   type CompletedFaceSession,
   type MyFaceResponse,
 } from "./face.types.js";
+import { faceFailureReason } from "./face-failure.js";
 import { requireFaceVideo } from "./face-video-validation.js";
 
 const imageType = (image: Buffer): "image/jpeg" | "image/png" => {
@@ -251,7 +252,7 @@ export class FaceService {
   async videoResult(context: FaceSessionContext, sessionId: string): Promise<CompletedFaceSession> {
     const session = await this.sessionForContext(context, sessionId);
     if (session.provider !== "VIDEO_ACTION") throw new ConflictException({ message: "FACE_SESSION_PROVIDER_MISMATCH" });
-    return { id: session.id, status: session.status, expiresAt: session.expiresAt.toISOString() };
+    return { id: session.id, status: session.status, expiresAt: session.expiresAt.toISOString(), failureReason: faceFailureReason(session.status, session.failureCode) };
   }
 
   async verifyVideoSession(context: FaceSessionContext, sessionId: string, file: UploadedMultipartFile | undefined): Promise<CompletedFaceSession> {
@@ -259,7 +260,7 @@ export class FaceService {
     if (session.provider !== "VIDEO_ACTION" || this.env.TENCENT_FACE_MODE !== "VIDEO_ACTION")
       throw new ConflictException({ message: "FACE_SESSION_PROVIDER_MISMATCH" });
     if (session.status === "VERIFIED" || session.status === "FAILED")
-      return { id: session.id, status: session.status, expiresAt: session.expiresAt.toISOString() };
+      return { id: session.id, status: session.status, expiresAt: session.expiresAt.toISOString(), failureReason: faceFailureReason(session.status, session.failureCode) };
     const video: Buffer = requireFaceVideo(file);
     if (session.actionSequence === null) throw new ConflictException({ message: "FACE_SESSION_NOT_READY" });
     const hash: string = createHash("sha256").update(video).digest("hex");

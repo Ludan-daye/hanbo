@@ -39,7 +39,7 @@ import type {
   TeamForm,
 } from "../management.types";
 import type { SubmitAttendanceRecordBody, SubmitMakeupBody } from "../me.types";
-import type { PersonForm } from "../workflows";
+import type { PersonBody, PersonForm } from "../workflows";
 import type { UploadResult } from "../uploads";
 import { chinaToday, chinaDaysAgo } from "../time";
 import { checkAttendanceGeofence } from "../geofence";
@@ -1425,11 +1425,11 @@ const routeDemo = (
             state.people.filter((row) => row.projectId === scopeId),
           );
         }
-        const input = options.data as PersonForm;
+        const input = options.data as PersonBody;
         const original = state.people.find(
           (row) => row.memberId === parts[4] && row.projectId === scopeId,
         );
-        const body: PersonForm = { ...input, additionalRoles: input.additionalRoles ?? original?.additionalRoles ?? [] };
+        const body: PersonBody = { ...input, additionalRoles: input.additionalRoles ?? original?.additionalRoles ?? [] };
         validateDemoRoles(state, scopeId, body);
         assertDemoPeerGrant(state, userId, original ?? null, body);
         const grantKeys = (person: Pick<PersonForm, "participantType" | "projectRoleLabel" | "teamId" | "additionalRoles">): string => memberRoleAssignments(person).map((role) => `${role.roleCode}:${role.teamId}`).sort().join("|");

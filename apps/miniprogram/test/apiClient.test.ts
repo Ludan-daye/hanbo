@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import Taro, { __setRequestHandler } from "@tarojs/taro";
 import { createApiClient } from "../src/services/apiClient";
+import { createHttpTransport } from "../src/services/transport";
 
 afterEach(() => {
   Taro.removeStorageSync("accessToken");
@@ -16,7 +17,7 @@ describe("apiClient", () => {
       seenHeader = o.header?.Authorization ?? "";
       return { statusCode: 200, data: { ok: true } };
     });
-    const client = createApiClient("http://api");
+    const client = createApiClient(createHttpTransport("http://api"));
     const data = await client.request<{ ok: boolean }>("/x", { method: "GET" });
     expect(seenHeader).toBe("Bearer tok-1");
     expect(data).toEqual({ ok: true });
@@ -27,7 +28,7 @@ describe("apiClient", () => {
       statusCode: 403,
       data: { message: "USER_DISABLED", supportPhone: "400-800-1234", userId: "u-1" },
     }));
-    const client = createApiClient("http://api");
+    const client = createApiClient(createHttpTransport("http://api"));
     await expect(client.request("/auth/wechat/login", { method: "POST", auth: false })).rejects.toThrow(
       "当前账号已停用，请联系管理员。平台联系电话 400-800-1234。",
     );
@@ -51,7 +52,7 @@ describe("apiClient", () => {
       }
       return { statusCode: 200, data: { ok: true } };
     });
-    const client = createApiClient("http://api");
+    const client = createApiClient(createHttpTransport("http://api"));
     const data = await client.request<{ ok: boolean }>("/protected", {
       method: "GET",
     });
@@ -69,7 +70,7 @@ describe("apiClient", () => {
       }
       return { statusCode: 401, data: { message: "expired" } };
     });
-    const client = createApiClient("http://api");
+    const client = createApiClient(createHttpTransport("http://api"));
     await expect(
       client.request("/protected", { method: "GET" }),
     ).rejects.toBeDefined();
@@ -96,7 +97,7 @@ describe("apiClient", () => {
       expect(options.header?.Authorization).toBe("Bearer new");
       return { statusCode: 200, data: { ok: true } };
     });
-    const client = createApiClient("http://api");
+    const client = createApiClient(createHttpTransport("http://api"));
     const delayedRequest = client.request("/late");
     try {
       const results = await Promise.all(
@@ -130,7 +131,7 @@ describe("apiClient", () => {
           ? { statusCode: 401, data: {} }
           : { statusCode: 200, data: { ok: true } };
       });
-      const client = createApiClient("http://api");
+      const client = createApiClient(createHttpTransport("http://api"));
       await expect(client.request("/protected")).rejects.toMatchObject({
         statusCode,
       });
@@ -150,7 +151,7 @@ describe("apiClient", () => {
         : { statusCode: 401, data: {} },
     );
     await expect(
-      createApiClient("http://api").request("/protected"),
+      createApiClient(createHttpTransport("http://api")).request("/protected"),
     ).rejects.toMatchObject({ statusCode: 502 });
     expect(Taro.getStorageSync("accessToken")).toBe("old");
     expect(Taro.getStorageSync("refreshToken")).toBe("r1");
@@ -174,7 +175,7 @@ describe("apiClient", () => {
         }
         return { statusCode: 401, data: {} };
       });
-      const outcome = createApiClient("http://api")
+      const outcome = createApiClient(createHttpTransport("http://api"))
         .request("/protected")
         .catch((error: unknown) => error);
       try {

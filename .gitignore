@@ -16,6 +16,7 @@ coverage/
 __pycache__/
 .temp/
 apps/api/var/
+deploy/cloudrun/env.production.json
 apps/miniprogram/project.private.config.json
 /项目对接/
 /市场调研/

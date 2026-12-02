@@ -68,6 +68,8 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)("hour ac
   test("scope checks and immutable future rules reject stale concurrent saves", async () => {
     const server = app.getHttpServer();
     await request(server).get(rulePath).auth(token("other"), { type: "bearer" }).expect(403);
+    const unset = await request(server).get(`${base}/overtime/today`).auth(token("worker"), { type: "bearer" }).expect(200);
+    expect(unset.body).toMatchObject({ configured: false, isWorkday: true, shiftName: "项目尚未设置加班时段" });
     const baseline = await request(server).get(rulePath).auth(token("admin"), { type: "bearer" }).expect(200);
     expect(baseline.body.current.version).toBe(0);
     const input = { expectedVersion: 0, startsOn: "2030-01-08", config: { ...defaultWorktimeRule, lunchStart: "12:00", lunchEnd: "13:00" } };

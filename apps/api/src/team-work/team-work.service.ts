@@ -792,6 +792,20 @@ export class TeamWorkService {
     await this.db.$transaction(async (tx) => {
       const team = await requireActiveTeam(tx, teamId);
       await lockSafetyDay(tx, teamId, input.workDate);
+      // 交底发出去不能改也不能删：连点、重试送来的同一条不再生成第二份。
+      if (
+        await tx.teamSafetyBriefing.findFirst({
+          where: {
+            teamId,
+            workDate: new Date(input.workDate),
+            title: input.title,
+            content: input.content,
+          },
+        })
+      )
+        throw new ConflictException({
+          message: "这一天已经发过同样的交底了，刷新看看。",
+        });
       const row = await tx.teamSafetyBriefing.create({
         data: {
           teamId,

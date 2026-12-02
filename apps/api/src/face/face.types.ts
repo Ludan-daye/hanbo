@@ -1,4 +1,5 @@
 import type { AttendancePointCode } from "@construction/domain/attendance.js";
+import type { FaceFailureReason } from "./face-failure.js";
 import type {
   FaceProfile,
   ProfileOwnerType,
@@ -36,6 +37,7 @@ export type CompletedFaceSession = {
   readonly id: string;
   readonly status: string;
   readonly expiresAt: string;
+  readonly failureReason?: FaceFailureReason | null;
 };
 
 export type FaceProfileResponse = Pick<

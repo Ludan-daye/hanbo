@@ -15,7 +15,8 @@ import type { ApiEnv } from "../config/env.js";
 import { PrismaService } from "../infrastructure/database/prisma.service.js";
 import { platformSupportPhone } from "../system/platform-settings.js";
 import { WechatCodeSessionConnector } from "../infrastructure/wechat/wechat-code-session.connector.js";
-import { fitsTestAccount, testAccountOpenid, type TestAccountCode } from "./test-accounts.js";
+import { fitsTestAccount, sandboxAccountOpenid, testAccountOpenid, type TestAccountCode } from "./test-accounts.js";
+import type { WechatIdentity } from "./wechat-cloud-identity.js";
 
 import type {
   AccessTokenPayload,
@@ -124,7 +125,18 @@ export class AuthService {
   ) {}
 
   async loginWithWechatCode(request: WechatLoginRequest, metadata: RequestMetadata): Promise<LoginResponse> {
-    const wechatSession = await this.wechatConnector.exchangeCode(request.code);
+    return this.loginWithWechatIdentity(await this.wechatConnector.exchangeCode(request.code), metadata);
+  }
+
+  /** The login code must have been issued to this openid; otherwise the identity header is not believed. */
+  async assertWechatCodeBelongsTo(request: WechatLoginRequest, openid: string): Promise<void> {
+    if ((await this.wechatConnector.exchangeCode(request.code)).openid !== openid) {
+      throw new UnauthorizedException({ message: "WECHAT_CLOUD_IDENTITY_MISMATCH" });
+    }
+  }
+
+  /** Sign in an identity WeChat has already vouched for: an exchanged code, or the cloud hosting headers. */
+  async loginWithWechatIdentity(wechatSession: WechatIdentity, metadata: RequestMetadata): Promise<LoginResponse> {
     const now = new Date();
     const unionidData = wechatSession.unionid === undefined ? {} : { unionid: wechatSession.unionid };
     const existingUser = await this.prisma.user.findUnique({
@@ -156,12 +168,30 @@ export class AuthService {
   }
 
   async loginTestAccount(account: TestAccountCode, metadata: RequestMetadata): Promise<LoginResponse> {
-    if (this.env.DEPLOYMENT_ENV !== "test" || !this.env.TEST_LOGIN_ENABLED)
-      throw new NotFoundException({ message: "TEST_LOGIN_DISABLED" });
+    this.assertTestLoginEnabled();
     const user = await this.prisma.user.findUnique({ where: { openid: testAccountOpenid(account) }, include: { managerProfile: true, roles: { include: { role: true } } } });
     if (user === null ||
         !fitsTestAccount(account, user, getHighestRoleCode(user.roles.map((assignment) => ({ roleCode: assignment.role.code })))))
       throw new ConflictException({ message: "TEST_ACCOUNT_NOT_READY" });
+    return this.signInTestUser(user, account, metadata);
+  }
+
+  /** A free test account (SANDBOX_ACCOUNTS): any level, bound or not; only a disabled account is turned away. */
+  async loginSandboxAccount(account: string, metadata: RequestMetadata): Promise<LoginResponse> {
+    this.assertTestLoginEnabled();
+    const user = await this.prisma.user.findUnique({ where: { openid: sandboxAccountOpenid(account) } });
+    if (user === null) throw new ConflictException({ message: "TEST_ACCOUNT_NOT_READY" });
+    if (user.status !== "ACTIVE")
+      throw new ForbiddenException({ message: "USER_DISABLED", supportPhone: await platformSupportPhone(this.prisma), userId: user.id });
+    return this.signInTestUser(user, account, metadata);
+  }
+
+  private assertTestLoginEnabled(): void {
+    if (this.env.DEPLOYMENT_ENV !== "test" || !this.env.TEST_LOGIN_ENABLED)
+      throw new NotFoundException({ message: "TEST_LOGIN_DISABLED" });
+  }
+
+  private async signInTestUser(user: User, account: string, metadata: RequestMetadata): Promise<LoginResponse> {
     assertAccountProfileComplete(user);
     await this.prisma.auditLog.create({ data: {
       actorUserId: user.id, action: "TEST_ACCOUNT_LOGIN", entityType: "User", entityId: user.id,

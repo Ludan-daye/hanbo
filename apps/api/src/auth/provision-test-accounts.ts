@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { getHighestRoleCode } from "@construction/domain/roles.js";
 import type { PrismaClient } from "@prisma/client";
 
-import { LocalDiskStorage } from "../infrastructure/storage/local-disk-storage.js";
+import type { StoragePort } from "../infrastructure/storage/storage.types.js";
 import { encryptPersonnelName, personnelNameSearchHashes } from "../management/personnel-name.js";
 import { fitsTestAccount, testAccountOpenid, TEST_ACCOUNTS, TEST_ACCOUNT_CODES } from "./test-accounts.js";
 
@@ -15,16 +15,16 @@ const avatar: Buffer = Buffer.from(
 /**
  * Prepare the synthetic test identities; preserve roles, memberships and face records.
  * The five role accounts must already exist; the projectless worker (dev-worker-2) is
- * created on first run.
+ * created on first run. Without file storage the identities keep whatever avatar they have.
  */
 export const provisionTestAccounts = async (
   database: PrismaClient,
   encryptionKey: string,
-  uploadsDirectory: string,
+  storage: StoragePort | null,
 ): Promise<void> => {
-  const storage: LocalDiskStorage = new LocalDiskStorage(uploadsDirectory);
   const objectKey: string = "test-accounts/avatar.png";
-  await storage.put(objectKey, avatar, "image/png");
+  if (storage !== null) await storage.put(objectKey, avatar, "image/png");
+  const avatarData = storage === null ? {} : { avatarContentType: "image/png", avatarObjectKey: objectKey };
   await database.$transaction(async (transaction): Promise<void> => {
     for (const code of TEST_ACCOUNT_CODES) {
       const account = TEST_ACCOUNTS[code];
@@ -43,8 +43,7 @@ export const provisionTestAccounts = async (
       }
       const encryptedName: string = encryptPersonnelName(account.name, encryptionKey, randomBytes(12));
       await transaction.user.update({ where: { id: user.id }, data: {
-        nickname: account.name, phone: account.phone, encryptedRealName: encryptedName,
-        avatarObjectKey: objectKey, avatarContentType: "image/png",
+        nickname: account.name, phone: account.phone, encryptedRealName: encryptedName, ...avatarData,
       } });
       if (user.workerProfile !== null) {
         await transaction.workerProfile.update({ where: { id: user.workerProfile.id }, data: {

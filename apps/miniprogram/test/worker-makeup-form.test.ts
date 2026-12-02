@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   canSubmitWorkerMakeup,
   makeupPlanContext,
+  preferredMakeupPoint,
+  validPointCodes,
 } from "../src/pages/submit-makeup/form-state";
 
 const input = {
@@ -47,5 +49,34 @@ describe("worker makeup form submission context", () => {
   it("prevents duplicate requests while saving or after server success even if navigation failed", () => {
     expect(canSubmitWorkerMakeup({ ...input, busy: true })).toBe(false);
     expect(canSubmitWorkerMakeup({ ...input, submitted: true })).toBe(false);
+  });
+});
+
+describe("补卡表单默认选哪张卡", () => {
+  const points = [{ code: "S1_START" }, { code: "S1_END" }];
+  it("没指定时跳过今天已经打过的卡", () => {
+    expect(
+      preferredMakeupPoint(
+        points,
+        undefined,
+        validPointCodes({
+          points: [
+            { pointCode: "S1_START", record: { status: "VALID" } },
+            { pointCode: "S1_END", record: null },
+          ],
+        }),
+      )?.code,
+    ).toBe("S1_END");
+  });
+  it("无效的打卡不算打过；指定的卡优先", () => {
+    expect(
+      validPointCodes({
+        points: [{ pointCode: "S1_START", record: { status: "INVALID" } }],
+      }),
+    ).toEqual([]);
+    expect(preferredMakeupPoint(points, "S1_END", [])?.code).toBe("S1_END");
+    expect(
+      preferredMakeupPoint(points, undefined, ["S1_START", "S1_END"])?.code,
+    ).toBe("S1_START");
   });
 });

@@ -228,6 +228,12 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   UPLOAD_FILE_TOO_LARGE: "照片过大，请重新拍摄后上传。",
   UPLOAD_RESPONSE_INVALID: "上传结果异常，请重新上传。",
   FACE_VIDEO_SIZE_INVALID: "录像超过 5MB，请重新录制。",
+  // 微信云托管：文件先传到云存储，再把文件编号交给服务端。
+  CLOUD_FILE_NOT_FOUND: "上传的文件没有收到，请重新上传。",
+  CLOUD_FILE_ID_INVALID: "上传的文件无法识别，请重新上传。",
+  CLOUD_UPLOAD_NOT_ENABLED: "当前服务不支持这种上传方式，请联系管理员。",
+  WECHAT_CLOUD_IDENTITY_MISSING: "未能确认微信身份，请关闭小程序后重新打开。",
+  REPORT_CHUNK_OFFSET_INVALID: "报表下载中断，请重试。",
   REQUEST_FAILED: "操作未完成，请稍后重试。",
 };
 

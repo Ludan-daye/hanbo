@@ -33,6 +33,46 @@ import {
 import { synchronizeMembershipGrants } from "../management/membership-roles.js";
 import { requireActiveTeam } from "./team-work.service.js";
 
+type TemporaryStay = {
+  readonly status: string;
+  readonly exitedAt: Date | null;
+  readonly taskAttendanceOnly: boolean;
+  readonly projectRoleLabel: string;
+  readonly additionalRoles: readonly unknown[];
+  readonly ledTeams: readonly unknown[];
+};
+
+const temporaryStayInclude = {
+  additionalRoles: true,
+  ledTeams: true,
+} as const;
+
+/**
+ * 临时工每次用工都是一次性的：退场后再来干活由班组长重新邀请，
+ * 接受邀请时重新进场。与确认退场一样，只认单纯临时工。
+ */
+const isReturningTemporaryWorker = (member: TemporaryStay): boolean =>
+  member.status === "EXITED" &&
+  member.exitedAt !== null &&
+  member.exitedAt.getTime() <= Date.now() &&
+  member.taskAttendanceOnly &&
+  member.projectRoleLabel === "WORKER" &&
+  member.additionalRoles.length === 0 &&
+  member.ledTeams.length === 0;
+
+const assertNotBackOnSameTask = async (
+  tx: Prisma.TransactionClient,
+  taskId: string,
+  memberId: string,
+): Promise<void> => {
+  if (
+    await tx.teamTaskAssignment.findFirst({ where: { taskId, memberId } })
+  )
+    throw new ConflictException({
+      message: "此人已在这个任务里退场，请安排新的任务再邀请。",
+    });
+};
+
 @Injectable()
 export class TemporaryInvitationsService {
   constructor(
@@ -120,6 +160,7 @@ export class TemporaryInvitationsService {
                     await tx.team.findUniqueOrThrow({ where: { id: teamId } })
                   ).projectId,
                 },
+                include: temporaryStayInclude,
               },
             },
           });
@@ -137,14 +178,19 @@ export class TemporaryInvitationsService {
               phone: profile.phone,
             });
             const member = profile.projectMemberships[0];
+            const returning: boolean =
+              member !== undefined && isReturningTemporaryWorker(member);
             if (
               profile.employmentStatus !== "ACTIVE" ||
               (member &&
+                !returning &&
                 (member.status !== "ACTIVE" || member.teamId !== teamId))
             )
               throw new ConflictException({
                 message: "该人员状态或所在班组不符，请项目管理员先调整。",
               });
+            if (member && returning)
+              await assertNotBackOnSameTask(tx, taskId, member.id);
           }
           if (
             await tx.managerProfile.findFirst({ where: { phone: input.phone } })
@@ -389,9 +435,15 @@ export class TemporaryInvitationsService {
               workerId: worker.id,
             },
           },
+          include: temporaryStayInclude,
         });
+        const returning: boolean =
+          prior !== null && isReturningTemporaryWorker(prior);
+        if (prior && returning)
+          await assertNotBackOnSameTask(tx, invite.taskId, prior.id);
         if (
           prior &&
+          !returning &&
           (prior.status !== "ACTIVE" ||
             prior.teamId !== team.id ||
             prior.enteredAt.getTime() > Date.now() ||
@@ -401,20 +453,31 @@ export class TemporaryInvitationsService {
             message:
               "该人员的入场状态或所属班组不同，请项目管理员调整后再加入。",
           });
-        const member =
-          prior ??
-          (await tx.projectWorkerMember.create({
-            data: {
-              projectId: team.projectId,
-              workerId: worker.id,
-              teamId: team.id,
-              enteredAt: new Date(),
-              requiresAttendance: true,
-              taskAttendanceOnly: true,
-              projectRoleLabel: "WORKER",
-              status: "ACTIVE",
-            },
-          }));
+        // 回来的临时工重新进场；上一次的进出场由成员历史触发器留档，旧考勤不受影响。
+        const member = returning
+          ? await tx.projectWorkerMember.update({
+              where: { id: prior!.id },
+              data: {
+                teamId: team.id,
+                enteredAt: new Date(),
+                exitedAt: null,
+                requiresAttendance: true,
+                status: "ACTIVE",
+              },
+            })
+          : (prior ??
+            (await tx.projectWorkerMember.create({
+              data: {
+                projectId: team.projectId,
+                workerId: worker.id,
+                teamId: team.id,
+                enteredAt: new Date(),
+                requiresAttendance: true,
+                taskAttendanceOnly: true,
+                projectRoleLabel: "WORKER",
+                status: "ACTIVE",
+              },
+            })));
         await synchronizeMembershipGrants(
           tx,
           userId,

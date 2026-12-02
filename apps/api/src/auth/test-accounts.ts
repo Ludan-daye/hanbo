@@ -26,6 +26,9 @@ export const TEST_ACCOUNTS: Readonly<Record<TestAccountCode, TestAccount>> = {
 
 export const testAccountOpenid = (code: TestAccountCode): string => TEST_ACCOUNTS[code].openid ?? code;
 
+export const isTestAccountCode = (code: string): code is TestAccountCode =>
+  (TEST_ACCOUNT_CODES as readonly string[]).includes(code);
+
 /** Whether a user still fits a test account: roles, binding and profiles as provisioned. */
 export const fitsTestAccount = (
   code: TestAccountCode,
@@ -43,3 +46,6 @@ export const fitsTestAccount = (
     return (user.managerProfile ?? null) === null && (highestRoleCode === null || highestRoleCode === "WORKER");
   return user.isBound && highestRoleCode === account.roleCode;
 };
+
+/** The free accounts (`SANDBOX_ACCOUNTS` in domain) get their own openid prefix, apart from the dev seed's. */
+export const sandboxAccountOpenid = (code: string): string => `test-${code}`;

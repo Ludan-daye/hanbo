@@ -17,7 +17,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
-import { FileInterceptor } from "@nestjs/platform-express";
 
 import { AccessTokenGuard } from "../auth/access-token.guard.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
@@ -27,6 +26,7 @@ import type {
   IssuedVideoFaceSession,
   CompletedFaceSession,
 } from "../face/face.types.js";
+import { UploadFileInterceptor } from "../uploads/upload-file.interceptor.js";
 import type { UploadedMultipartFile } from "../uploads/uploads.types.js";
 import { ActiveCompanyGuard } from "../authorization/active-company.guard.js";
 import { PermissionsGuard } from "../authorization/permissions.guard.js";
@@ -121,7 +121,7 @@ export class AttendanceController {
   @RequireActiveCompany(projectCompany)
   @UseGuards(AccessTokenGuard, ActiveCompanyGuard)
   @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: 5 * 1024 * 1024 } }),
+    UploadFileInterceptor(5 * 1024 * 1024),
   )
   async verifyVideo(
     @CurrentUser() user: AuthenticatedUser,

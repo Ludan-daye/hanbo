@@ -1,0 +1,50 @@
+name: hanbo-prod-db
+
+# 正式环境的 PostgreSQL，跑在云托管之外的一台服务器上，后端经公网连接。
+# 和 deploy/test 的测试库是两套互不相干的容器和数据卷。由 setup.sh 安装和启动。
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/hanbo-db/pg_hba.conf
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/hanbo-db/server.crt
+      - -c
+      - ssl_key_file=/etc/hanbo-db/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - password_encryption=scram-sha-256
+      # 连接要穿过公网上的地址转换设备，空闲太久会被悄悄掐断，所以让数据库定时探测。
+      - -c
+      - tcp_keepalives_idle=60
+      - -c
+      - tcp_keepalives_interval=10
+      - -c
+      - tcp_keepalives_count=6
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the superuser password}
+      POSTGRES_DB: hanbo_prod
+    ports:
+      - "${HANBO_DB_PORT:?Set the public port}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - /opt/hanbo-prod-db/config:/etc/hanbo-db:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hanbo_prod"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  postgres_data:

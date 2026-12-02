@@ -1,18 +1,31 @@
 import type { SafetyBriefing, SafetyIssue } from "@construction/domain";
 
+import { formatChinaDate } from "../../services/time";
+
 type Member = {
   readonly memberId: string;
   readonly displayName: string | null;
+  readonly enteredAt?: string;
+  readonly exitedAt?: string | null;
 };
 
-/** 在场工人里还没确认这条交底的人。 */
+/** 进场、退场当天都算在场，和日报的口径一样。 */
+const onSiteOn = (person: Member, day: string): boolean =>
+  (person.enteredAt === undefined ||
+    formatChinaDate(person.enteredAt) <= day) &&
+  (person.exitedAt === undefined ||
+    person.exitedAt === null ||
+    formatChinaDate(person.exitedAt) >= day);
+
+/** 交底那天在场的工人里，还没确认这条交底的人。 */
 export const unconfirmedNames = (
-  briefing: Pick<SafetyBriefing, "acknowledgements">,
+  briefing: Pick<SafetyBriefing, "acknowledgements" | "workDate">,
   members: readonly Member[],
 ): readonly string[] =>
   members
     .filter(
       (person) =>
+        onSiteOn(person, briefing.workDate) &&
         !briefing.acknowledgements.some(
           (ack) => ack.memberId === person.memberId,
         ),

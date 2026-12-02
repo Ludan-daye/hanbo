@@ -21,6 +21,7 @@ import {
   type ExportScopeInput,
   type ExportView,
 } from "./report-exports.service.js";
+import { parseChunkOffset, type ReportChunk } from "./report-chunk.js";
 import { REPORT_CONTENT_TYPE } from "./report-workbook.js";
 const parseScope = (body: unknown): ExportScopeInput => {
   const result = z
@@ -68,6 +69,15 @@ export class ReportExportsController {
     @Param("id") id: string,
   ): Promise<ExportView> {
     return this.exports.get(user.userId, id);
+  }
+  @Get(":id/file-chunk")
+  @Header("Cache-Control", "private, no-store")
+  downloadChunk(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ): Promise<ReportChunk> {
+    return this.exports.downloadChunk(user.userId, id, parseChunkOffset(query));
   }
   @Get(":id/file")
   @Header("Cache-Control", "private, no-store")

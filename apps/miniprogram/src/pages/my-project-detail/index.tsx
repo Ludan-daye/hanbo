@@ -25,9 +25,17 @@ import { usePageRefresh } from "../../hooks/use-page-refresh";
 import { useSessionGuard } from "../../hooks/use-session-guard";
 import { permissionLevel } from "../../routing/permissionLevels";
 import { errorMessage, isUserCancel } from "../../services/error-messages";
-import { fetchAttendanceToday, fetchMyProjectDetail } from "../../services/me";
+import {
+  fetchAttendanceToday,
+  fetchMyProjectDetail,
+  fetchOvertimeAttendanceToday,
+} from "../../services/me";
 import type { AttendanceToday } from "../../services/me.types";
-import { projectPunchUrl } from "../../services/project-attendance";
+import {
+  canStartOvertime,
+  projectOvertimeUrl,
+  projectPunchUrl,
+} from "../../services/project-attendance";
 import { projectMapBounds } from "../../services/project-location";
 import { chinaToday, formatChinaDate } from "../../services/time";
 import { pointStatus } from "../../services/worker-home-sign";
@@ -87,6 +95,7 @@ export default function MyProjectDetailPage(): JSX.Element {
   const { revision, refresh } = usePageRefresh();
   const [project, setProject] = useState<MyProjectDetail | null>(null);
   const [today, setToday] = useState<AttendanceToday | null>(null);
+  const [overtime, setOvertime] = useState<AttendanceToday | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<ActionError | null>(null);
@@ -96,6 +105,7 @@ export default function MyProjectDetailPage(): JSX.Element {
     let cancelled: boolean = false;
     setProject(null);
     setToday(null);
+    setOvertime(null);
     setError(null);
     setScheduleError(null);
     setActionError(null);
@@ -117,6 +127,13 @@ export default function MyProjectDetailPage(): JSX.Element {
       (cause: unknown) => {
         if (!cancelled) setScheduleError(errorMessage(cause));
       },
+    );
+    // 加班入口读不到就不显示，不打扰常规打卡。
+    void fetchOvertimeAttendanceToday(projectId).then(
+      (data) => {
+        if (!cancelled) setOvertime(data);
+      },
+      () => undefined,
     );
     return () => {
       cancelled = true;
@@ -154,6 +171,13 @@ export default function MyProjectDetailPage(): JSX.Element {
     today.configured &&
     today.isWorkday &&
     today.points.some((point) => point.record === null);
+  // 常规卡打完了、或者今天休息，加班通常就在这时候：直接给加班打卡入口。
+  const canOvertime: boolean =
+    !canPunch &&
+    project?.status === "ACTIVE" &&
+    project.requiresAttendance &&
+    project.taskAttendanceOnly !== true &&
+    canStartOvertime(overtime, date);
   const header = <PageHeader title={project?.projectName ?? "项目详情"} />;
   if (!projectId)
     return (
@@ -393,6 +417,13 @@ export default function MyProjectDetailPage(): JSX.Element {
         <BottomBar
           primary="去打卡"
           onPrimary={() => go(projectPunchUrl(project.projectId))}
+        >
+          {records}
+        </BottomBar>
+      ) : canOvertime ? (
+        <BottomBar
+          primary="加班打卡"
+          onPrimary={() => go(projectOvertimeUrl(project.projectId))}
         >
           {records}
         </BottomBar>

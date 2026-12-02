@@ -6,6 +6,7 @@ import { API_ENV, EnvModule } from "../config/env.module.js";
 import type { ApiEnv } from "../config/env.js";
 import { PrismaModule } from "../infrastructure/database/prisma.module.js";
 import {
+  fetchWithin,
   type FetchLike,
   type SleepLike,
   WECHAT_CODE_SESSION_ENDPOINT,
@@ -46,9 +47,11 @@ const createWarningLogger = (): WechatCodeSessionWarningLogger => ({
           appSecret: env.WECHAT_APP_SECRET,
           devLoginEnabled: env.WECHAT_DEV_LOGIN,
           endpoint: WECHAT_CODE_SESSION_ENDPOINT,
-          fetchImplementation: createFetchImplementation(),
+          // A callContainer login waits 15 s at most, so on cloud hosting the exchange is tried once and briefly;
+          // if WeChat cannot be reached from the container, the login fails quickly and the log says why.
+          fetchImplementation: env.WX_CLOUD_RUN ? fetchWithin(createFetchImplementation(), 4000) : createFetchImplementation(),
           logger: createWarningLogger(),
-          maxAttempts: 3,
+          maxAttempts: env.WX_CLOUD_RUN ? 1 : 3,
           retryDelayMs: 250,
           sleep: createSleep()
         }),

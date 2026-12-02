@@ -34,11 +34,18 @@ const envSchema = z
     UPLOADS_DIR: z.string().min(1).default("./var/uploads"),
     WECHAT_APP_ID: z.string().min(1),
     WECHAT_APP_SECRET: z.string().min(1),
-    WECHAT_DEV_LOGIN: booleanStringSchema
+    WECHAT_DEV_LOGIN: booleanStringSchema,
+    WX_CLOUD_BUCKET: z.string().default(""),
+    WX_CLOUD_REGION: z.string().min(1).default("ap-shanghai"),
+    WX_CLOUD_RUN: booleanStringSchema,
+    WX_CLOUD_SKIP_LOGIN_CODE_CHECK: booleanStringSchema
   })
   .superRefine((env, ctx): void => {
     if (env.TEST_LOGIN_ENABLED && env.DEPLOYMENT_ENV !== "test") {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["TEST_LOGIN_ENABLED"], message: "Test login is only allowed in an explicitly designated test deployment" });
+    }
+    if (env.WX_CLOUD_RUN && env.WX_CLOUD_BUCKET.length === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["WX_CLOUD_BUCKET"], message: "WX_CLOUD_BUCKET is required on WeChat cloud hosting" });
     }
     if ((env.TENCENT_SECRET_ID.length > 0) !== (env.TENCENT_SECRET_KEY.length > 0)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["TENCENT_SECRET_KEY"], message: "Configure both Tencent server credentials together" });

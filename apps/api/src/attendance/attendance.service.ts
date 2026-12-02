@@ -953,8 +953,9 @@ export class AttendanceService {
     const end = evidence.find((row) => row.pointCode === overtimePointCode(overtimeDate, "END"));
     const kinds = start === undefined ? ["START" as const] : ["START" as const, "END" as const];
     return {
-      attendanceDate: date, configured: true,
-      isWorkday: project.status === "ACTIVE" && participant.status === "ACTIVE" && participant.requiresAttendance && !participant.taskAttendanceOnly && isAttendanceMemberOn(participant, date) && (threshold !== null || start !== undefined),
+      // 没设加班时段算“还没安排”，不是“今天休息”：工作日照样可能要加班。
+      attendanceDate: date, configured: threshold !== null || start !== undefined,
+      isWorkday: project.status === "ACTIVE" && participant.status === "ACTIVE" && participant.requiresAttendance && !participant.taskAttendanceOnly && isAttendanceMemberOn(participant, date),
       shiftName: threshold === null ? "项目尚未设置加班时段" : `加班打卡 · ${overtimeDate}`,
       geofence: { centerLatitude: String(project.centerLatitude), centerLongitude: String(project.centerLongitude), radiusM: project.geofenceRadiusM, locationAccuracyLimitM: project.locationAccuracyLimitM },
       points: kinds.map((kind) => { const row = kind === "START" ? start : end; return { pointCode: overtimePointCode(overtimeDate, kind), kind, label: kind === "START" ? "加班进场" : "加班退场", graceMins: 0, scheduledTime: kind === "START" ? threshold ?? "00:00" : "00:00", record: row === undefined ? null : { occurredAt: row.occurredAt.toISOString(), status: "VALID" as const, abnormalReason: null } }; }),

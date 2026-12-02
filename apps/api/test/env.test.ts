@@ -20,6 +20,18 @@ const baseEnv = (): NodeJS.ProcessEnv => ({
 });
 
 describe("loadEnv", () => {
+  test("runs outside WeChat cloud hosting unless told otherwise", () => {
+    const env = loadEnv(baseEnv());
+    expect(env.WX_CLOUD_RUN).toBe(false);
+    expect(env.WX_CLOUD_REGION).toBe("ap-shanghai");
+    expect(env.WX_CLOUD_SKIP_LOGIN_CODE_CHECK).toBe(false);
+  });
+
+  test("refuses to start on WeChat cloud hosting without a bucket to keep files in", () => {
+    expect(() => loadEnv({ ...baseEnv(), WX_CLOUD_RUN: "true" })).toThrow("WX_CLOUD_BUCKET");
+    expect(loadEnv({ ...baseEnv(), WX_CLOUD_BUCKET: "7072-prod-1300000000", WX_CLOUD_RUN: "true" }).WX_CLOUD_RUN).toBe(true);
+  });
+
   test("defaults WECHAT_DEV_LOGIN to false and CORS_ALLOWED_ORIGINS to empty", () => {
     const env = loadEnv(baseEnv());
     expect(env.WECHAT_DEV_LOGIN).toBe(false);

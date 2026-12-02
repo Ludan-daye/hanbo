@@ -2,6 +2,8 @@ import { Prisma } from "@prisma/client";
 import type { PrismaClient } from "@prisma/client";
 import { GLOBAL_SCOPE_ID } from "@construction/domain/roles.js";
 
+import { decryptPersonnelName } from "../management/personnel-name.js";
+
 // Super administrators (system admin plan phase 2, Q3): granted and revoked only by whoever
 // runs the server, with system-admin.cli.ts; the app can neither appoint, revoke nor disable
 // them. Only bound, active manager accounts qualify, and the last one cannot be revoked.
@@ -31,7 +33,10 @@ export class SystemAdminCommandError extends Error {
       | "ACCOUNT_DISABLED"
       | "ACCOUNT_NOT_MANAGER"
       | "NOT_SYSTEM_ADMIN"
-      | "LAST_SYSTEM_ADMIN",
+      | "LAST_SYSTEM_ADMIN"
+      | "SYSTEM_ADMIN_EXISTS"
+      | "ACCOUNT_ALREADY_BOUND"
+      | "ACCOUNT_PROFILE_INCOMPLETE",
     message: string,
     readonly candidates: readonly SystemAdminCandidate[] = [],
   ) {
@@ -109,6 +114,45 @@ export const grantSystemAdmin = async (prisma: PrismaClient, phone: string): Pro
 };
 
 /**
+ * The first super administrator on an empty platform, where nobody exists yet to issue an invitation
+ * or make an appointment. The person signs in and fills in their name and mobile number in the app
+ * first; this gives the account a manager profile under that same name, binds it and grants
+ * SYSTEM_ADMIN. Refused once anyone holds the role: from then on super administrators come from
+ * grant, everyone else from the app.
+ */
+export const initFirstSystemAdmin = async (prisma: PrismaClient, phone: string, encryptionKey: string): Promise<SystemAdminCandidate> => {
+  const account = await accountByPhone(prisma, phone);
+  if (account.status !== "ACTIVE") throw new SystemAdminCommandError("ACCOUNT_DISABLED", `${displayName(account)} 的账号已停用。`);
+  if (account.encryptedRealName === null)
+    throw new SystemAdminCommandError("ACCOUNT_PROFILE_INCOMPLETE", `${displayName(account)} 还没有填真实姓名，请先在小程序里把资料填完整。`);
+  // The profile carries the name the person gave: saving the account profile later checks the two still agree.
+  const name = decryptPersonnelName(account.encryptedRealName, encryptionKey);
+  const role = await prisma.role.findUniqueOrThrow({ where: { code: "SYSTEM_ADMIN" } });
+  await prisma.$transaction(
+    async (transaction) => {
+      if ((await transaction.userRole.count({ where: systemAdminRole })) > 0)
+        throw new SystemAdminCommandError("SYSTEM_ADMIN_EXISTS", "已经有超级管理员了。请让他在小程序里任命，或对已绑定的管理人员用 grant。");
+      const bound = await transaction.user.updateMany({ data: { isBound: true }, where: { id: account.id, isBound: false, managerProfile: null, workerProfile: null } });
+      if (bound.count !== 1)
+        throw new SystemAdminCommandError("ACCOUNT_ALREADY_BOUND", `${displayName(account)} 已经绑定了档案，不能再初始化。已绑定的管理人员请用 grant。`);
+      const profile = await transaction.managerProfile.create({ data: { name, phone, status: "ACTIVE", userId: account.id } });
+      await transaction.userRole.create({ data: { roleId: role.id, scopeId: GLOBAL_SCOPE_ID, scopeType: "GLOBAL", userId: account.id } });
+      await transaction.auditLog.create({
+        data: {
+          action: "SYSTEM_ADMIN_GRANTED",
+          actorUserId: null,
+          entityId: account.id,
+          entityType: "user",
+          metadata: { first: true, managerProfileId: profile.id, source: "cli", userId: account.id },
+        },
+      });
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
+  return { isBound: true, name, status: account.status, userId: account.id };
+};
+
+/**
  * Revoke SYSTEM_ADMIN; refused for the last one. Serializable, so two revokes at the same
  * time cannot both pass the count and leave the platform without a super administrator.
  */
@@ -142,16 +186,29 @@ const USAGE = [
   "  system-admin list",
   "  system-admin grant --phone 13800000000",
   "  system-admin revoke --phone 13800000000",
+  "  system-admin init --phone 13800000000   （只在还没有超级管理员时可用；本人须先在小程序里填好姓名和手机号）",
 ].join("\n");
 
 type Output = { readonly error: (line: string) => void; readonly log: (line: string) => void };
 
 /** The command line: returns the exit code (0 done, 1 refused, 2 wrong usage). */
-export const runSystemAdminCommand = async (argv: readonly string[], prisma: PrismaClient, out: Output): Promise<number> => {
+export const runSystemAdminCommand = async (
+  argv: readonly string[],
+  prisma: PrismaClient,
+  out: Output,
+  options: { readonly personnelEncryptionKey?: string } = {},
+): Promise<number> => {
   const [command, ...rest] = argv;
   const phoneAt = rest.indexOf("--phone");
   const phone = phoneAt === -1 ? undefined : rest[phoneAt + 1]?.trim();
   try {
+    if (command === "init" && rest.length === 2 && phone !== undefined && /^1\d{10}$/.test(phone)) {
+      const admin = await initFirstSystemAdmin(prisma, phone, options.personnelEncryptionKey ?? process.env.PERSONNEL_ENCRYPTION_KEY ?? "");
+      const account = await prisma.user.findUniqueOrThrow({ where: { id: admin.userId }, select: { nickname: true } });
+      // Mobile numbers in the app are self-declared, so say whose account this turned out to be.
+      out.log(`已把 ${admin.name} 设为首位超级管理员（微信昵称 ${account.nickname ?? "未填"}，账号 ${admin.userId}）。`);
+      return 0;
+    }
     if (command === "list" && rest.length === 0) {
       const admins = await listSystemAdmins(prisma);
       if (admins.length === 0) out.log("还没有超级管理员。");

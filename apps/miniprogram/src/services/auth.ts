@@ -9,6 +9,7 @@ import {
 import { apiClient as client } from "./client";
 import type { LoginResponse, MeResponse } from "./auth.types";
 import { clearWorkEntry } from "./work-entry";
+import type { SandboxAccount } from "@construction/domain";
 
 const exchangeWechatCode = async (code: string): Promise<void> => {
   const res = await client.request<LoginResponse>("/auth/wechat/login", {
@@ -34,7 +35,8 @@ const storeLogin = (res: LoginResponse): void => {
 
 export type TestAccountCode = "dev-worker" | "dev-team" | "dev-project" | "dev-company" | "dev-system" | "dev-worker-2";
 
-export const loginTestAccount = async (account: TestAccountCode): Promise<void> => {
+/** One of the six role accounts, or a free account from SANDBOX_ACCOUNTS in domain. */
+export const loginTestAccount = async (account: TestAccountCode | SandboxAccount["code"]): Promise<void> => {
   if (!TEST_LOGIN_ENABLED) throw new Error("当前版本未启用测试登录。");
   const response = await client.request<LoginResponse>("/auth/test/login", {
     auth: false, method: "POST", data: { account },

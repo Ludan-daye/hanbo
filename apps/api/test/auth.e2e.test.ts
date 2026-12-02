@@ -696,6 +696,145 @@ describe("AuthModule", (): void => {
       await app.close();
       app = undefined;
     }
+    delete process.env.WX_CLOUD_RUN;
+    delete process.env.WX_CLOUD_BUCKET;
+    delete process.env.WX_CLOUD_SKIP_LOGIN_CODE_CHECK;
+    delete process.env.DEPLOYMENT_ENV;
+    delete process.env.TEST_LOGIN_ENABLED;
+  });
+
+  describe("on WeChat cloud hosting", (): void => {
+    // callContainer requests arrive with the caller's identity attached. The login code is still
+    // exchanged, so a header alone, which could be forged if the service were ever reachable from
+    // outside WeChat, never signs anyone in.
+    class UnusedWechatConnector extends WechatConnectorTestDouble {
+      override async exchangeCode(): Promise<WechatCodeSession> {
+        throw new Error("The code exchange must not be used here.");
+      }
+    }
+    const fromWechat = (openid: string): Record<string, string> => ({
+      "X-WX-APPID": "wechat-app-id",
+      "X-WX-OPENID": openid,
+      "X-WX-SOURCE": "wx_client",
+    });
+
+    beforeEach((): void => {
+      process.env.WX_CLOUD_RUN = "true";
+      process.env.WX_CLOUD_BUCKET = "7072-prod-1300000000";
+    });
+
+    test("signs in the user WeChat says is calling, once the login code agrees", async (): Promise<void> => {
+      app = await createApp(prisma, new WechatConnectorTestDouble());
+
+      const response = await request(app.getHttpServer())
+        .post("/auth/wechat/login")
+        .set(fromWechat("openid-login-code-1"))
+        .set("X-WX-UNIONID", "wx-unionid-1")
+        .send({ code: "login-code-1" })
+        .expect(201);
+
+      expect(response.body.user).toMatchObject({ isBound: false, openid: "openid-login-code-1", status: "ACTIVE" });
+      expect([...prisma.users.values()].map((user) => user.unionid)).toEqual(["wx-unionid-1"]);
+      expect(prisma.sessions.size).toBe(1);
+    });
+
+    test("refuses an identity header that the login code does not back up", async (): Promise<void> => {
+      app = await createApp(prisma, new WechatConnectorTestDouble());
+
+      const response = await request(app.getHttpServer())
+        .post("/auth/wechat/login")
+        .set(fromWechat("someone-else"))
+        .send({ code: "login-code-1" })
+        .expect(401);
+
+      expect(response.body.message).toBe("WECHAT_CLOUD_IDENTITY_MISMATCH");
+      expect(prisma.sessions.size).toBe(0);
+      expect(prisma.users.size).toBe(0);
+    });
+
+    test("refuses an identity header that arrives without a login code", async (): Promise<void> => {
+      app = await createApp(prisma, new UnusedWechatConnector());
+
+      await request(app.getHttpServer()).post("/auth/wechat/login").set(fromWechat("openid-login-code-1")).send({}).expect(400);
+      expect(prisma.sessions.size).toBe(0);
+    });
+
+    test.each([
+      ["no identity at all", {}],
+      ["an openid that did not come through WeChat", { "X-WX-OPENID": "forged-openid" }],
+      ["a WeChat call without a user", { "X-WX-SOURCE": "wx_client" }],
+      ["a call made for another mini program", { ...fromWechat("openid-login-code-1"), "X-WX-APPID": "another-app-id" }],
+    ])("refuses %s instead of falling back to the code", async (_label: string, headers: Record<string, string>): Promise<void> => {
+      app = await createApp(prisma, new UnusedWechatConnector());
+
+      const response = await request(app.getHttpServer())
+        .post("/auth/wechat/login")
+        .set(headers)
+        .send({ code: "login-code-1" })
+        .expect(401);
+
+      expect(response.body.message).toBe("WECHAT_CLOUD_IDENTITY_MISSING");
+      expect(prisma.sessions.size).toBe(0);
+    });
+
+    test("can be told to trust the header alone where the code cannot be exchanged", async (): Promise<void> => {
+      process.env.WX_CLOUD_SKIP_LOGIN_CODE_CHECK = "true";
+      app = await createApp(prisma, new UnusedWechatConnector());
+
+      const response = await request(app.getHttpServer())
+        .post("/auth/wechat/login")
+        .set(fromWechat("wx-openid-1"))
+        .send({})
+        .expect(201);
+
+      expect(response.body.user.openid).toBe("wx-openid-1");
+    });
+
+    describe("while it is still a trial environment with test sign-in on", (): void => {
+      beforeEach((): void => {
+        process.env.DEPLOYMENT_ENV = "test";
+        process.env.TEST_LOGIN_ENABLED = "true";
+      });
+
+      test.each([
+        ["no identity at all", {}],
+        ["an openid that did not come through WeChat", { "X-WX-OPENID": "forged-openid" }],
+        ["a call made for another mini program", { ...fromWechat("tester-openid"), "X-WX-APPID": "another-app-id" }],
+      ])("refuses a test sign-in with %s", async (_label: string, headers: Record<string, string>): Promise<void> => {
+        app = await createApp(prisma, new UnusedWechatConnector());
+
+        const response = await request(app.getHttpServer()).post("/auth/test/login").set(headers).send({ account: "dev-system" }).expect(401);
+
+        expect(response.body.message).toBe("WECHAT_CLOUD_IDENTITY_MISSING");
+        expect(prisma.sessions.size).toBe(0);
+      });
+
+      test("lets a test sign-in that came through WeChat reach the test accounts", async (): Promise<void> => {
+        app = await createApp(prisma, new UnusedWechatConnector());
+
+        const response = await request(app.getHttpServer())
+          .post("/auth/test/login")
+          .set(fromWechat("tester-openid"))
+          .send({ account: "dev-system" })
+          .expect(409);
+
+        // No such account in this double: the request got past the identity check and was answered by the test-login service.
+        expect(response.body.message).toBe("TEST_ACCOUNT_NOT_READY");
+      });
+    });
+  });
+
+  test("ignores WeChat identity headers on a server that is not on cloud hosting", async (): Promise<void> => {
+    app = await createApp(prisma, new WechatConnectorTestDouble());
+
+    const response = await request(app.getHttpServer())
+      .post("/auth/wechat/login")
+      .set("X-WX-OPENID", "forged-openid")
+      .set("X-WX-SOURCE", "wx_client")
+      .send({ code: "login-code-1" })
+      .expect(201);
+
+    expect(response.body.user.openid).toBe("openid-login-code-1");
   });
 
   test("logs in with WeChat code and creates a refresh session", async (): Promise<void> => {

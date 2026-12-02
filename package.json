@@ -12,6 +12,7 @@
     "deploy:test": "bash deploy/test/update.sh",
     "package:weapp": "node apps/miniprogram/scripts/package-weapp.mjs",
     "package:weapp:face": "TARO_APP_FACE_NATIVE_SDK=true node apps/miniprogram/scripts/package-weapp.mjs",
+    "build:weapp:cloud": "node apps/miniprogram/scripts/build-weapp-cloud.mjs",
     "db:generate": "corepack pnpm --filter @construction/api prisma:generate",
     "db:migrate": "corepack pnpm --filter @construction/api prisma:migrate",
     "db:studio": "corepack pnpm --filter @construction/api prisma:studio",

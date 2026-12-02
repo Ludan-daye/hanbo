@@ -198,6 +198,23 @@ corepack pnpm package:weapp --api-base-url http://YOUR_COMPUTER_LAN_IP:3000
 
 仅查看前端演示时运行 `corepack pnpm --filter @construction/miniprogram build:h5:demo`，产物在 `apps/miniprogram/dist`；浏览器演示不替代小程序真机活体核验。
 
+### 正式环境：微信云托管
+
+正式环境运行在微信云托管上，小程序通过微信内部通道访问后端，不配置服务器域名。后端镜像由云托管直接从本仓库的 `main` 分支按根目录 `Dockerfile` 构建，容器启动时自动执行数据库迁移。完整步骤、要填的环境变量和第一次部署的核对清单见 [`docs/微信云托管部署.md`](docs/微信云托管部署.md)。
+
+构建正式版小程序：
+
+```bash
+corepack pnpm --filter @construction/domain build
+corepack pnpm build:weapp:cloud --cloud-env <云托管环境 ID> --cloud-service <服务名>
+```
+
+产物在 `apps/miniprogram/dist-weapp`，用微信开发者工具上传。这条命令不接受 `--test-login`。
+
+空数据库上的第一位超级管理员：本人先在小程序里登录并填好姓名和手机号，再到云托管的 WebShell 执行 `node dist/system/system-admin.cli.js init --phone 13800000000`。`init` 只在还没有任何超级管理员时可用。
+
+云托管模式下的差别：照片和录像先传到云托管的对象存储，后端取走后删除；图片上传前压到 512 KB 以内；Excel 分块取回；登录要求微信在请求里带的身份和登录凭证是同一个人。测试服务器和本地联调不受这些影响。
+
 ## 验证
 
 ```bash
