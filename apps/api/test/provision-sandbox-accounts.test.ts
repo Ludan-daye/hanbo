@@ -17,4 +17,17 @@ describe("provisionSandboxAccounts", (): void => {
     await expect(provisionSandboxAccounts(database, "0".repeat(64))).rejects.toThrow(/dev-project/);
     expect(create).not.toHaveBeenCalled();
   });
+
+  test("gives its single transaction a minute, since it may run over the internet", async (): Promise<void> => {
+    let options: { readonly timeout?: number } | undefined;
+    const database = {
+      $transaction: async (_work: unknown, given?: { readonly timeout?: number }): Promise<number> => {
+        options = given;
+        return 0;
+      },
+    } as unknown as PrismaClient;
+    await provisionSandboxAccounts(database, "0".repeat(64));
+    // About a hundred statements one after another; Prisma's default of 5 s is not enough from far away.
+    expect(options?.timeout).toBeGreaterThanOrEqual(60_000);
+  });
 });

@@ -66,4 +66,5 @@ export const provisionSandboxAccounts = async (database: PrismaClient, encryptio
       created += 1;
     }
     return created;
-  });
+  // About a hundred statements in a row, possibly from a laptop to the database over the internet.
+  }, { timeout: 60_000 });
