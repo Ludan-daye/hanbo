@@ -20,6 +20,12 @@ import {
   encryptPersonnelName,
 } from "../management/personnel-name.js";
 
+/** The keyed hash that keeps one ID number to one worker (unique index on `idNumberHash`). */
+export const workerIdNumberHash = (idNumber: string, key: string): string =>
+  createHmac("sha256", Buffer.from(key, "hex"))
+    .update(`worker-id\u0000${idNumber}`)
+    .digest("hex");
+
 @Injectable()
 export class WorkerRegistrationService {
   constructor(
@@ -86,12 +92,10 @@ export class WorkerRegistrationService {
           where: { id: worker.id },
           data: {
             encryptedIdNumber: encrypt(value.idNumber),
-            idNumberHash: createHmac(
-              "sha256",
-              Buffer.from(this.env.PERSONNEL_ENCRYPTION_KEY, "hex"),
-            )
-              .update(`worker-id\u0000${value.idNumber}`)
-              .digest("hex"),
+            idNumberHash: workerIdNumberHash(
+              value.idNumber,
+              this.env.PERSONNEL_ENCRYPTION_KEY,
+            ),
             encryptedResidentialAddress: encrypt(value.residentialAddress),
             emergencyContactName: value.emergencyContactName,
             emergencyContactPhone: value.emergencyContactPhone,

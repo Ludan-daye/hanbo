@@ -4,7 +4,9 @@ import { z } from "zod";
 import { API_ENV } from "../config/env.module.js";
 import type { ApiEnv } from "../config/env.js";
 
-import { TEST_ACCOUNT_CODES } from "./test-accounts.js";
+import { sandboxAccount } from "@construction/domain";
+
+import { isTestAccountCode } from "./test-accounts.js";
 
 import { AllowIncompleteAccount } from "./account-onboarding.js";
 import { AccessTokenGuard } from "./access-token.guard.js";
@@ -84,13 +86,17 @@ export class AuthController {
   @Post("test/login")
   @Header("Cache-Control", "no-store")
   async testLogin(@Body() body: unknown, @Req() request: RequestWithAuthenticatedUser): Promise<LoginResponse> {
-    const parsed = z.object({ account: z.enum(TEST_ACCOUNT_CODES) }).strict().safeParse(body);
-    if (!parsed.success) throw new BadRequestException({ message: "INVALID_TEST_LOGIN_REQUEST" });
+    const parsed = z.object({ account: z.string() }).strict().safeParse(body);
+    const account: string | null = parsed.success ? parsed.data.account : null;
+    if (account === null || (!isTestAccountCode(account) && sandboxAccount(account) === undefined))
+      throw new BadRequestException({ message: "INVALID_TEST_LOGIN_REQUEST" });
     // On cloud hosting nobody signs in unless WeChat names the caller, the test identities included:
     // a test sign-in asks for nothing else, so it must at least have come through the mini program.
     if (this.env.WX_CLOUD_RUN && wechatCloudIdentity(request.headers, this.env.WECHAT_APP_ID) === null)
       throw new UnauthorizedException({ message: "WECHAT_CLOUD_IDENTITY_MISSING" });
-    return this.authService.loginTestAccount(parsed.data.account, getRequestMetadata(request));
+    return isTestAccountCode(account)
+      ? this.authService.loginTestAccount(account, getRequestMetadata(request))
+      : this.authService.loginSandboxAccount(account, getRequestMetadata(request));
   }
 
   @Post("logout")

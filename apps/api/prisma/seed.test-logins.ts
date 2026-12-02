@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 
+import { provisionSandboxAccounts } from "../src/auth/provision-sandbox-accounts.js";
 import { provisionTestAccounts } from "../src/auth/provision-test-accounts.js";
 import { TEST_ACCOUNT_CODES } from "../src/auth/test-accounts.js";
 import { loadEnv } from "../src/config/env.js";
@@ -15,6 +16,9 @@ try {
   // so the test identities go without an avatar there.
   await provisionTestAccounts(database, env.PERSONNEL_ENCRYPTION_KEY, env.WX_CLOUD_RUN ? null : new LocalDiskStorage(env.UPLOADS_DIR));
   console.info(JSON.stringify({ event: "test_accounts_provisioned", count: TEST_ACCOUNT_CODES.length }));
+  // The free accounts are only created, never reset: appointments made in the app stay.
+  const created: number = await provisionSandboxAccounts(database, env.PERSONNEL_ENCRYPTION_KEY);
+  console.info(JSON.stringify({ event: "sandbox_accounts_provisioned", created }));
 } finally {
   await database.$disconnect();
 }
