@@ -5,7 +5,10 @@ import { useCachedRead } from "../../../hooks/use-cached-read";
 import { usePageRefresh } from "../../../hooks/use-page-refresh";
 import type { MeResponse } from "../../../services/auth.types";
 import { fetchProjectOverview } from "../../../services/management";
-import type { ProjectOverview } from "../../../services/management.types";
+import type {
+  ProjectOverview,
+  WorkRoleScope,
+} from "../../../services/management.types";
 import { chinaToday } from "../../../services/time";
 import { overviewMissingText, projectAdminTodos } from "../home-model";
 import { useHomeScope } from "../use-home-scope";
@@ -35,8 +38,13 @@ const ENTRIES: readonly string[] = [
  */
 export const ProjectAdminHome = ({
   me,
+  scopeId,
+  onChooseScope,
 }: {
   readonly me: MeResponse;
+  /** 工作台选的范围；没有时首页自己定。 */
+  readonly scopeId?: string | null;
+  readonly onChooseScope?: (scope: WorkRoleScope) => void;
 }): JSX.Element => {
   const userId = me.user.id;
   const { revision, refresh } = usePageRefresh();
@@ -45,6 +53,8 @@ export const ProjectAdminHome = ({
     roleCode: "PROJECT_ADMIN",
     scopeType: "PROJECT",
     revision,
+    chosenId: scopeId,
+    onChoose: onChooseScope,
   });
   const project = choice.scope;
   const projectId = project?.scopeId ?? null;

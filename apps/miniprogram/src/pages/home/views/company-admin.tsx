@@ -11,7 +11,10 @@ import { useCachedRead } from "../../../hooks/use-cached-read";
 import { usePageRefresh } from "../../../hooks/use-page-refresh";
 import type { MeResponse } from "../../../services/auth.types";
 import { fetchCompanyOverview } from "../../../services/management";
-import type { CompanyOverview } from "../../../services/management.types";
+import type {
+  CompanyOverview,
+  WorkRoleScope,
+} from "../../../services/management.types";
 import { chinaToday } from "../../../services/time";
 import {
   companyAdminTodos,
@@ -45,8 +48,13 @@ const ENTRIES: readonly string[] = [
  */
 export const CompanyAdminHome = ({
   me,
+  scopeId,
+  onChooseScope,
 }: {
   readonly me: MeResponse;
+  /** 工作台选的范围；没有时首页自己定。 */
+  readonly scopeId?: string | null;
+  readonly onChooseScope?: (scope: WorkRoleScope) => void;
 }): JSX.Element => {
   const userId = me.user.id;
   const { revision, refresh } = usePageRefresh();
@@ -55,6 +63,8 @@ export const CompanyAdminHome = ({
     roleCode: "COMPANY_ADMIN",
     scopeType: "COMPANY",
     revision,
+    chosenId: scopeId,
+    onChoose: onChooseScope,
   });
   const company = choice.scope;
   const companyId = company?.scopeId ?? null;

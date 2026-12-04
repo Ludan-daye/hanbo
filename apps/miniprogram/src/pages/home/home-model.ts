@@ -1,3 +1,5 @@
+import { scopeKey } from "../../components/role-panels/scope";
+import type { MeResponse, RoleCode } from "../../services/auth.types";
 import type { PendingMakeup } from "../../services/makeups";
 import type {
   CompanyOverview,
@@ -74,6 +76,33 @@ export const resolveHomeScope = (input: {
       available[0] ??
       null,
   };
+};
+
+/**
+ * 首页显示哪个职级、哪个范围：跟着工作台选的（savedKey，见 services/work-scope.ts）。
+ * - 没选过，或者选的已经不在了：最高职级，范围交给那个首页自己定（scopeId 为 null），和以前一样；
+ * - 范围列表还没读到时，先拿会话里的职级核对，免得先闪一下别的首页。
+ */
+export const homeWorkScope = (input: {
+  readonly highestRoleCode: RoleCode | null;
+  readonly savedKey: string | null;
+  /** 读回来的全部范围；null 表示还没读到。 */
+  readonly scopes: readonly Pick<WorkRoleScope, "roleCode" | "scopeId">[] | null;
+  readonly assignments: MeResponse["roles"]["assignments"];
+}): { readonly roleCode: RoleCode | null; readonly scopeId: string | null } => {
+  const { highestRoleCode, savedKey, scopes, assignments } = input;
+  const highest = { roleCode: highestRoleCode, scopeId: null };
+  if (savedKey === null) return highest;
+  const candidates =
+    scopes ??
+    assignments.map((row) => ({
+      roleCode: row.roleCode,
+      scopeId: row.scope.scopeId,
+    }));
+  const saved = candidates.find((row) => scopeKey(row) === savedKey);
+  return saved === undefined
+    ? highest
+    : { roleCode: saved.roleCode, scopeId: saved.scopeId };
 };
 
 /** 今天该打没打的人：缺卡或缺勤，不用考勤的人不算。 */
