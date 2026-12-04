@@ -1126,6 +1126,15 @@ describe("standalone frontend workflows using persistent demo storage", () => {
       "/management/companies/demo-company/people-page?page=1&pageSize=100&participantType=MANAGER", { method: "GET" });
     expect(managers.items.every((row) => row.participantType === "MANAGER")).toBe(true);
     await expect(client.request("/management/companies/demo-company/people-page?page=1&pageSize=101", { method: "GET" })).rejects.toThrow();
+    // 没进项目的公司管理员也列出，只在不筛项目时；人员页任职是空的。
+    const admins = (page.items as { companyAdmin: boolean; profileId: string; projectCount: number }[]).filter((row) => row.companyAdmin);
+    expect(admins.map((row) => [row.profileId, row.projectCount])).toEqual([["profile-dev-company", 0]]);
+    const inProject = await client.request<{ items: { profileId: string }[] }>(
+      "/management/companies/demo-company/people-page?page=1&pageSize=100&projectId=demo-project", { method: "GET" });
+    expect(inProject.items.map((row) => row.profileId)).not.toContain("profile-dev-company");
+    const person = await client.request<{ companyAdmin: boolean; memberships: unknown[] }>(
+      "/management/companies/demo-company/people/MANAGER/profile-dev-company", { method: "GET" });
+    expect(person).toMatchObject({ companyAdmin: true, memberships: [] });
   });
 
   test("company defaults are copied into a new project once, and the company profile keeps its name", async () => {

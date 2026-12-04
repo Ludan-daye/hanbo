@@ -44,6 +44,8 @@ import {
   offboardWords,
 } from "../company-admins/admins-view";
 
+import { companyPersonView } from "./person-view";
+
 const MODES: ReadonlyArray<{ readonly value: OffboardMode; readonly label: string }> = [
   { value: "REVOKE_ADMIN", label: "只收回管理职务" },
   { value: "EXIT_ALL", label: "所有项目都退场" },
@@ -52,7 +54,8 @@ const MODES: ReadonlyArray<{ readonly value: OffboardMode; readonly label: strin
 /**
  * 人员任职：一个人在本公司各项目的身份、班组、进退场和项目评分，点一个项目进去改身份。
  * 底部“离岗”一次处理他在本公司的所有项目（2026-11-21 Q3）：默认只收回管理职务，
- * 也可以全部退场；考勤和补卡记录都不动。
+ * 也可以全部退场；考勤和补卡记录都不动。公司管理员（2026-12-04）没进项目也能打开，
+ * 不在这里办离岗。
  */
 export default function CompanyPersonPage(): JSX.Element {
   useSessionGuard();
@@ -99,8 +102,7 @@ export default function CompanyPersonPage(): JSX.Element {
     chosenMode ?? (hasManagementPosts(person) ? "REVOKE_ADMIN" : "EXIT_ALL");
   const words = offboardWords(mode);
   const summary = offboardSummary(person, mode);
-  const own = state.me?.profile.id === person.profileId;
-  const active = person.memberships.filter((row) => row.status !== "EXITED");
+  const view = companyPersonView(person, state.me?.profile.id === person.profileId);
   const offboard = async (): Promise<void> => {
     if (busy || summary.projects.length === 0) return;
     const answer = await Taro.showModal({
@@ -130,9 +132,20 @@ export default function CompanyPersonPage(): JSX.Element {
     <Screen header={header}>
       <SignLine
         title={person.displayName ?? "姓名待补录"}
-        sub={`${person.phone}${person.isBound ? "" : "，还没绑定微信"}；${active.length === 0 ? "本公司的项目都已退场" : `在 ${active.length} 个项目`}`}
+        sub={view.sub}
       />
       <SectionTitle>在本公司的任职</SectionTitle>
+      {view.companyAdmin ? (
+        <Card gap>
+          <CardTitle>公司管理员</CardTitle>
+          <CardMeta>管理本公司所有项目，任免由平台办理</CardMeta>
+        </Card>
+      ) : null}
+      {view.emptyPosts !== null ? (
+        <Sheet gap>
+          <Row title={view.emptyPosts} mute />
+        </Sheet>
+      ) : null}
       {person.memberships.map((membership) => (
         <Card
           key={membership.memberId}
@@ -164,9 +177,11 @@ export default function CompanyPersonPage(): JSX.Element {
             ) : null)(historyLines(membership.history))}
         </Card>
       ))}
-      {own ? (
+      {view.offboard === "OWN" ? (
         <Notice>这是你自己的任职，离岗要由更高一级的管理员办理。</Notice>
-      ) : active.length > 0 ? (
+      ) : view.offboard === "COMPANY_ADMIN" ? (
+        <Notice>他是公司管理员，这里不能办离岗；要先由平台撤销公司管理员任命。</Notice>
+      ) : view.offboard === "AVAILABLE" ? (
         <>
           <SectionTitle>离岗</SectionTitle>
           <Chips

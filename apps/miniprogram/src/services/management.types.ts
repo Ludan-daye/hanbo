@@ -464,6 +464,8 @@ export type CompanyPersonMembership = {
   readonly updatedAt: string;
 };
 export type CompanyPerson = {
+  /** 在任的公司管理员；没进项目的公司管理员也能打开，任职是空的。 */
+  readonly companyAdmin: boolean;
   readonly displayName: string | null;
   readonly isBound: boolean;
   readonly memberships: readonly CompanyPersonMembership[];
@@ -476,6 +478,8 @@ export type OffboardMode = "REVOKE_ADMIN" | "EXIT_ALL";
 
 /** 公司人员一人一行（2026-11-21 Q8）：在哪几个项目、资料核实和底照状态。 */
 export type CompanyPeopleItem = {
+  /** 在任的公司管理员（工人总是 false）；没进项目的也列出，只在不筛项目时出现。 */
+  readonly companyAdmin: boolean;
   readonly displayName: string | null;
   readonly faceStatus: "APPROVED" | "NONE" | "PENDING" | "REJECTED";
   readonly participantType: ParticipantType;
