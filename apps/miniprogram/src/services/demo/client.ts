@@ -2,6 +2,7 @@ import { confirmDemoSafety, demoSafetyNotice, requireDemoSafety } from "./attend
 import { parseOvertimePoint, parseTaskPoint, type AuditCategory, type ConfirmAttendanceSafety } from "@construction/domain";
 import { approveDemoTaskMakeup, demoTaskMakeupTarget, demoTaskToday, punchDemoTask } from "./task-attendance";
 import { demoTeamWorkRequest } from "./team-work";
+import { demoAddTeamWorker } from "./team-workers";
 import { demoWorktimeRequest } from "./worktime";
 import { demoOvertimeToday, punchDemoOvertime, requireDemoOvertimeEnd } from "./overtime-attendance";
 import { demoSafetyCreditRequest } from "./safety-credit";
@@ -664,6 +665,8 @@ const routeDemo = (
   assertDemoCompanyWritable(state, userId, parts, method);
   if (parts[0] === "safety-credit") return demoSafetyCreditRequest(state, userId, parts, options);
   if (parts[0] === "worktime" && parts[1] === "projects" && parts[2]) return demoWorktimeRequest(state, userId, parts[2], options);
+  if (parts[0] === "team-work" && parts[1] === "teams" && parts[3] === "workers" && parts.length === 4 && method === "POST")
+    return demoAddTeamWorker(state, parts[2], options.data);
   if (parts[0] === "team-work") return demoTeamWorkRequest(state, userId, parts, query.date, query.cursor, query.search, options);
   if (parts[0] === "attendance" && parts[1] === "planning")
     return demoPlanRequest(state, userId, parts, method, options.data);

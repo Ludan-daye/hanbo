@@ -443,100 +443,117 @@ export class ParticipantsService {
         body.additionalRoles ?? [],
       ),
     );
-    const memberId: string = await this.prisma.$transaction(
-      async (transaction): Promise<string> => {
-        await this.validateTeam(transaction, projectId, body.teamId);
-        await this.checkPhone(transaction, projectId, body.phone, null);
-        let createdId: string;
-        if (body.participantType === "WORKER") {
-          const worker = await transaction.workerProfile.create({
-            data: {
-              encryptedName: encryptPersonnelName(
-                body.displayName,
-                this.env.PERSONNEL_ENCRYPTION_KEY,
-                randomBytes(12),
-              ),
-              nameSearchHashes: [
-                ...personnelNameSearchHashes(
-                  body.displayName,
-                  this.env.PERSONNEL_ENCRYPTION_KEY,
-                ),
-              ],
-              phone: body.phone,
-              workType: workerWorkType(body),
-              realNameStatus: "PENDING",
-              faceProfileStatus: "PENDING",
-              employmentStatus: "ACTIVE",
-            },
-          });
-          const member = await transaction.projectWorkerMember.create({
-            data: {
-              workerId: worker.id,
-              projectId,
-              teamId: body.teamId,
-              projectRoleLabel: body.projectRoleLabel,
-              requiresAttendance: body.requiresAttendance,
-              status: body.status,
-              enteredAt: new Date(body.enteredAt),
-              exitedAt: body.exitedAt === null ? null : new Date(body.exitedAt),
-            },
-          });
-          createdId = member.id;
-        } else {
-          const manager = await transaction.managerProfile.create({
-            data: {
-              name: body.displayName,
-              phone: body.phone,
-              workType: body.workType,
-              status: "ACTIVE",
-            },
-          });
-          const member = await transaction.projectManagerMember.create({
-            data: {
-              managerId: manager.id,
-              projectId,
-              teamScopeId: body.teamId,
-              roleCode: managerRole(body.projectRoleLabel),
-              requiresAttendance: body.requiresAttendance,
-              status: body.status,
-              enteredAt: new Date(body.enteredAt),
-              exitedAt: body.exitedAt === null ? null : new Date(body.exitedAt),
-            },
-          });
-          createdId = member.id;
-        }
-        await validateAdditionalRoles(
-          transaction,
-          projectId,
-          body.projectRoleLabel,
-          body.teamId,
-          body.additionalRoles ?? [],
-        );
-        await replaceAdditionalRoles(
-          transaction,
-          projectId,
-          createdId,
-          body.participantType,
-          body.additionalRoles ?? [],
-        );
-        await transaction.auditLog.create({
-          data: {
-            actorUserId,
-            action: "project.member.create",
-            entityType: "project_member",
-            entityId: createdId,
-            projectId,
-            metadata: {
-              projectId,
-              participantType: body.participantType,
-              additionalRoles: [...(body.additionalRoles ?? [])],
-            },
-          },
-        });
-        return createdId;
-      },
+    const { memberId } = await this.prisma.$transaction(
+      (transaction) =>
+        this.insertParticipant(transaction, projectId, actorUserId, body),
     );
     return this.get(projectId, memberId);
+  }
+
+  /**
+   * Writes a new profile and its membership inside the caller's transaction: team and
+   * phone checks, encrypted name, additional roles and the audit entry. It does not check
+   * who may grant the role; `create` does that first, and the team leader path only ever
+   * passes a plain worker in a team the caller leads.
+   */
+  async insertParticipant(
+    transaction: Prisma.TransactionClient,
+    projectId: string,
+    actorUserId: string,
+    body: ParticipantWriteRequest,
+  ): Promise<{ readonly memberId: string; readonly profileId: string }> {
+    await this.validateTeam(transaction, projectId, body.teamId);
+    await this.checkPhone(transaction, projectId, body.phone, null);
+    let createdId: string;
+    let profileId: string;
+    if (body.participantType === "WORKER") {
+      const worker = await transaction.workerProfile.create({
+        data: {
+          encryptedName: encryptPersonnelName(
+            body.displayName,
+            this.env.PERSONNEL_ENCRYPTION_KEY,
+            randomBytes(12),
+          ),
+          nameSearchHashes: [
+            ...personnelNameSearchHashes(
+              body.displayName,
+              this.env.PERSONNEL_ENCRYPTION_KEY,
+            ),
+          ],
+          phone: body.phone,
+          workType: workerWorkType(body),
+          realNameStatus: "PENDING",
+          faceProfileStatus: "PENDING",
+          employmentStatus: "ACTIVE",
+        },
+      });
+      const member = await transaction.projectWorkerMember.create({
+        data: {
+          workerId: worker.id,
+          projectId,
+          teamId: body.teamId,
+          projectRoleLabel: body.projectRoleLabel,
+          requiresAttendance: body.requiresAttendance,
+          status: body.status,
+          enteredAt: new Date(body.enteredAt),
+          exitedAt: body.exitedAt === null ? null : new Date(body.exitedAt),
+        },
+      });
+      createdId = member.id;
+      profileId = worker.id;
+    } else {
+      const manager = await transaction.managerProfile.create({
+        data: {
+          name: body.displayName,
+          phone: body.phone,
+          workType: body.workType,
+          status: "ACTIVE",
+        },
+      });
+      const member = await transaction.projectManagerMember.create({
+        data: {
+          managerId: manager.id,
+          projectId,
+          teamScopeId: body.teamId,
+          roleCode: managerRole(body.projectRoleLabel),
+          requiresAttendance: body.requiresAttendance,
+          status: body.status,
+          enteredAt: new Date(body.enteredAt),
+          exitedAt: body.exitedAt === null ? null : new Date(body.exitedAt),
+        },
+      });
+      createdId = member.id;
+      profileId = manager.id;
+    }
+    await validateAdditionalRoles(
+      transaction,
+      projectId,
+      body.projectRoleLabel,
+      body.teamId,
+      body.additionalRoles ?? [],
+    );
+    await replaceAdditionalRoles(
+      transaction,
+      projectId,
+      createdId,
+      body.participantType,
+      body.additionalRoles ?? [],
+    );
+    await transaction.auditLog.create({
+      data: {
+        actorUserId,
+        action: "project.member.create",
+        entityType: "project_member",
+        entityId: createdId,
+        projectId,
+        metadata: {
+          projectId,
+          participantType: body.participantType,
+          additionalRoles: [...(body.additionalRoles ?? [])],
+        },
+      },
+    });
+    return { memberId: createdId, profileId };
   }
 
   async reuseProjects(

@@ -76,6 +76,18 @@ export type TaskInvitation = {
   readonly status: "PENDING" | "ACCEPTED" | "EXPIRED" | "REVOKED";
 };
 export type NewTaskInvitation = TaskInvitation & { readonly code: string };
+/** A team leader adds a regular worker to the team they lead (trial feedback 2026-12-04). */
+export type TeamWorkerInput = {
+  readonly displayName: string;
+  readonly phone: string;
+  readonly workType: string;
+};
+/** The profile invitation code is shown once; a lost one is reissued by a project admin. */
+export type NewTeamWorker = {
+  readonly memberId: string;
+  readonly profileId: string;
+  readonly invitation: { readonly code: string; readonly expiresAt: string };
+};
 export type TaskJoinResult = {
   readonly taskId: string;
   readonly projectId: string;

@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common";
 import type {
   NewTaskInvitation,
+  NewTeamWorker,
   SafetyBriefing,
   SafetyIssue,
   SafetyIssuePage,
@@ -43,8 +44,10 @@ import {
   parseTaskDetails,
   parseTaskMembers,
   parseTaskStatus,
+  parseTeamWorker,
 } from "./team-work.parsers.js";
 import { TeamWorkService } from "./team-work.service.js";
+import { TeamWorkersService } from "./team-workers.service.js";
 import { TemporaryInvitationsService } from "./temporary-invitations.service.js";
 
 @Controller("team-work/teams/:teamId")
@@ -58,11 +61,22 @@ export class TeamWorkController {
     @Inject(TeamWorkService) private readonly work: TeamWorkService,
     @Inject(TemporaryInvitationsService)
     private readonly invites: TemporaryInvitationsService,
+    @Inject(TeamWorkersService) private readonly teamWorkers: TeamWorkersService,
   ) {}
   @Get("workers")
   @Header("Cache-Control", "no-store")
   workers(@Param("teamId") teamId: string): Promise<readonly TeamTaskWorker[]> {
     return this.work.assignableWorkers(teamId);
+  }
+  /** A regular worker for this team; the invitation code in the answer is shown once. */
+  @Post("workers")
+  @Header("Cache-Control", "no-store")
+  addWorker(
+    @Param("teamId") teamId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: unknown,
+  ): Promise<NewTeamWorker> {
+    return this.teamWorkers.add(teamId, actor.userId, parseTeamWorker(body));
   }
   @Get("task-defaults")
   @Header("Cache-Control", "no-store")

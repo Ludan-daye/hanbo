@@ -217,6 +217,10 @@ const derive = (state: DemoState, entry: DemoAuditEntry): Derived | null => {
       };
     return null;
   }
+  if (parts[0] === "team-work" && parts[1] === "teams" && parts[3] === "workers" && parts.length === 4 && method === "POST") {
+    const projectId = teamProject(parts[2]);
+    return projectId === null ? null : { action: "project.member.create", projectId, target: null, metadata: {} };
+  }
   if (parts[0] === "team-work" && parts[1] === "teams" && parts[3] === "tasks") {
     const projectId = teamProject(parts[2]);
     if (projectId === null) return null;

@@ -56,6 +56,12 @@ export const FEATURES: Readonly<Record<PanelKey, readonly Feature[]>> = {
       icon: "chart",
       url: "/pages/team-attendance/index",
     },
+    {
+      title: "添加工人",
+      sub: "给本班组加正式工人，生成邀请码",
+      icon: "users",
+      url: "/pages/team-add-worker/index",
+    },
   ],
   projectAdmin: [
     APPROVALS,
