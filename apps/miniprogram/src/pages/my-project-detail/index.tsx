@@ -33,8 +33,10 @@ import {
 import type { AttendanceToday } from "../../services/me.types";
 import {
   canStartOvertime,
+  projectBarAction,
   projectOvertimeUrl,
   projectPunchUrl,
+  recordsButtonWide,
 } from "../../services/project-attendance";
 import { projectMapBounds } from "../../services/project-location";
 import { chinaToday, formatChinaDate } from "../../services/time";
@@ -178,6 +180,11 @@ export default function MyProjectDetailPage(): JSX.Element {
     project.requiresAttendance &&
     project.taskAttendanceOnly !== true &&
     canStartOvertime(overtime, date);
+  const barAction = projectBarAction(
+    canPunch,
+    canOvertime,
+    project?.taskAttendanceOnly === true,
+  );
   const header = <PageHeader title={project?.projectName ?? "项目详情"} />;
   if (!projectId)
     return (
@@ -242,7 +249,7 @@ export default function MyProjectDetailPage(): JSX.Element {
   const records = (
     <Button
       variant="outline"
-      wide={!canPunch && project.taskAttendanceOnly !== true}
+      wide={recordsButtonWide(barAction)}
       onClick={() =>
         go(
           `/pages/my-records/index?projectId=${encodeURIComponent(project.projectId)}`,
@@ -413,21 +420,21 @@ export default function MyProjectDetailPage(): JSX.Element {
         <Notice tone="error">{actionError.text}</Notice>
       ) : null}
 
-      {canPunch ? (
+      {barAction === "punch" ? (
         <BottomBar
           primary="去打卡"
           onPrimary={() => go(projectPunchUrl(project.projectId))}
         >
           {records}
         </BottomBar>
-      ) : canOvertime ? (
+      ) : barAction === "overtime" ? (
         <BottomBar
           primary="加班打卡"
           onPrimary={() => go(projectOvertimeUrl(project.projectId))}
         >
           {records}
         </BottomBar>
-      ) : project.taskAttendanceOnly === true ? (
+      ) : barAction === "tasks" ? (
         <BottomBar
           primary="我的任务"
           onPrimary={() => go("/pages/my-tasks/index")}

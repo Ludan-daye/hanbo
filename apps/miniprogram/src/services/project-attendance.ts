@@ -42,6 +42,23 @@ export const canStartOvertime = (
   overtime.isWorkday &&
   overtime.points.some((point) => point.record === null);
 
+/** 项目详情底部的主按钮：还有卡没打就去打卡，常规卡打完能加班就加班打卡，只记任务的去我的任务。 */
+export type ProjectBarAction = "punch" | "overtime" | "tasks";
+
+export const projectBarAction = (
+  canPunch: boolean,
+  canOvertime: boolean,
+  taskAttendanceOnly: boolean,
+): ProjectBarAction | null =>
+  canPunch ? "punch" : canOvertime ? "overtime" : taskAttendanceOnly ? "tasks" : null;
+
+/**
+ * “本项目考勤”只在没有主按钮时占满整行。占满整行时它不收缩，旁边的主按钮会被挤到屏幕外：
+ * 加班打卡就是这样一直在、却看不见（B07 复测，2026-12-03）。
+ */
+export const recordsButtonWide = (action: ProjectBarAction | null): boolean =>
+  action === null;
+
 export const myProjectDetailUrl = (projectId: string): string =>
   `/pages/my-project-detail/index?projectId=${encodeURIComponent(projectId)}`;
 
