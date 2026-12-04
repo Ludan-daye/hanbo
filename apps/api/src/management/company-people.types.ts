@@ -22,8 +22,13 @@ export type ProjectAdminsResponse = {
   }[];
 };
 
-/** One person's posts in this company's projects (never other companies'). */
+/**
+ * One person's posts in this company's projects (never other companies'). An active
+ * company administrator in no project comes back with no memberships (2026-12-04).
+ */
 export type CompanyPersonResponse = {
+  /** Holds an active company administrator appointment (CompanyManagerMember) here. */
+  readonly companyAdmin: boolean;
   readonly displayName: string | null;
   readonly isBound: boolean;
   readonly memberships: readonly {
@@ -81,9 +86,14 @@ export type CompanyPeoplePageQuery = {
   readonly status: MemberStatusValue | null;
 };
 
-/** One person per row (Q8): their posts in this company and the profile checks. */
+/**
+ * One person per row (Q8): their posts in this company and the profile checks. Active
+ * company administrators are rows too, also when they are in no project (2026-12-04).
+ */
 export type CompanyPeoplePageResponse = {
   readonly items: readonly {
+    /** Holds an active company administrator appointment here; workers never do. */
+    readonly companyAdmin: boolean;
     readonly displayName: string | null;
     /** Latest baseline photo: NONE when never submitted. */
     readonly faceStatus: "APPROVED" | "NONE" | "PENDING" | "REJECTED";

@@ -49,6 +49,7 @@ describe("项目管理员那一行", () => {
 
 describe("公司人员一人一行", () => {
   const item = {
+    companyAdmin: false,
     displayName: "李明",
     faceStatus: "APPROVED" as const,
     participantType: "WORKER" as const,
@@ -91,6 +92,36 @@ describe("公司人员一人一行", () => {
     const gone = { ...item, projects: [item.projects[2]!] };
     expect(companyPersonLine(gone).sub).toBe("已退场，原在 老项目");
     expect(companyPersonLine(gone).status).toEqual({ kind: "idle", text: "已退场" });
+  });
+  it("没进项目的公司管理员写“公司管理员，未进项目”，不当成已退场", () => {
+    const admin = {
+      ...item,
+      companyAdmin: true,
+      displayName: "王总",
+      faceStatus: "NONE" as const,
+      participantType: "MANAGER" as const,
+      projectCount: 0,
+      projects: [],
+      registrationStatus: null,
+    };
+    expect(companyPersonLine(admin)).toEqual({
+      title: "王总",
+      avatar: "王",
+      sub: "公司管理员，未进项目",
+      status: null,
+      tag: "公司管理员",
+    });
+    // 按底照筛选时照样写底照。
+    expect(companyPersonLine(admin, { faceStatus: "NONE" }).status).toEqual({ kind: "warn", text: "没交底照" });
+    // 项目都退场了也还是公司管理员。
+    const left = { ...admin, projects: [item.projects[2]!] };
+    expect(companyPersonLine(left).sub).toBe("公司管理员，项目都已退场，原在 老项目");
+    expect(companyPersonLine(left).status).toBeNull();
+  });
+  it("在项目里的公司管理员照常写项目，身份前加“公司管理员”", () => {
+    const admin = { ...item, companyAdmin: true, participantType: "MANAGER" as const, registrationStatus: null };
+    expect(companyPersonLine(admin).sub).toBe("在 2 个项目：滨江花园、城市更新");
+    expect(companyPersonLine(admin).tag).toBe("公司管理员、班组长");
   });
 });
 

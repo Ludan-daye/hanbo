@@ -9,6 +9,7 @@ import type {
 import { memberRoleAssignments } from "../member-roles";
 
 import { demoId, demoMe, type DemoState } from "./state";
+import { demoCompanyAdmins } from "./system-companies";
 
 // 公司管理员的“项目负责人”和“人员任职”（2026-11-21 第二、三期），与服务端同口径。
 
@@ -41,6 +42,12 @@ export const demoProjectAdmins = (state: DemoState, companyId: string): ProjectA
     })),
 });
 
+/** 在任的本公司管理员（和服务端的 CompanyManagerMember 同口径），按管理档案找。 */
+const companyAdminOf = (state: DemoState, companyId: string, participantType: string, profileId: string) =>
+  participantType === "MANAGER"
+    ? demoCompanyAdmins(state).find((admin) => admin.companyId === companyId && admin.profileId === profileId)
+    : undefined;
+
 export const demoCompanyPerson = (
   state: DemoState,
   companyId: string,
@@ -57,9 +64,21 @@ export const demoCompanyPerson = (
       projects.has(person.projectId),
   );
   const first = rows[0];
+  const admin = companyAdminOf(state, companyId, participantType, profileId);
+  if (first === undefined && admin !== undefined)
+    return {
+      companyAdmin: true,
+      displayName: admin.name,
+      isBound: admin.userId !== null || demoProfileBound(state, profileId),
+      memberships: [],
+      participantType: "MANAGER",
+      phone: admin.phone,
+      profileId,
+    };
   if (first === undefined)
     throw new ApiError(404, "这个人不在本公司的项目里。", { message: "COMPANY_PERSON_NOT_FOUND" });
   return {
+    companyAdmin: admin !== undefined,
     displayName: first.displayName,
     isBound: demoProfileBound(state, profileId),
     memberships: rows.map((person) => ({
@@ -217,9 +236,31 @@ export const demoCompanyPeoplePage = (
         row.participantType === person.participantType &&
         row.status !== "EXITED",
     );
-  const keys = [...new Map(matching.map((person) => [`${person.participantType}:${person.profileId}`, person])).values()]
-    .filter((person) => query.status !== "EXITED" || query.projectId !== undefined || !stillHere(person))
-    .filter((person) => query.registrationStatus === undefined || registration(person) === query.registrationStatus)
+  type Key = {
+    readonly displayName: string | null;
+    readonly participantType: ManagedParticipant["participantType"];
+    readonly phone: string;
+    readonly profileId: string;
+    readonly registration: CompanyPeopleItem["registrationStatus"];
+  };
+  const byKey = new Map<string, Key>(
+    [...new Map(matching.map((person) => [`${person.participantType}:${person.profileId}`, person])).values()]
+      .filter((person) => query.status !== "EXITED" || query.projectId !== undefined || !stillHere(person))
+      .map((person) => [
+        `${person.participantType}:${person.profileId}`,
+        { displayName: person.displayName, participantType: person.participantType, phone: person.phone, profileId: person.profileId, registration: registration(person) },
+      ]),
+  );
+  // 和服务端一样：在任的公司管理员没进项目也列出，只在不按项目、状态、身份、资料筛选时。
+  if (
+    query.projectId === undefined && query.status === undefined && query.permissionRole === undefined &&
+    query.registrationStatus === undefined && query.participantType !== "WORKER"
+  )
+    for (const admin of demoCompanyAdmins(state))
+      if (admin.companyId === companyId && (search === "" || `${admin.name} ${admin.phone}`.includes(search)) && !byKey.has(`MANAGER:${admin.profileId}`))
+        byKey.set(`MANAGER:${admin.profileId}`, { displayName: admin.name, participantType: "MANAGER", phone: admin.phone, profileId: admin.profileId, registration: null });
+  const keys = [...byKey.values()]
+    .filter((person) => query.registrationStatus === undefined || person.registration === query.registrationStatus)
     .filter((person) => query.faceStatus === undefined || face(person.profileId) === query.faceStatus)
     .sort((a, b) => a.phone.localeCompare(b.phone));
   return {
@@ -228,6 +269,7 @@ export const demoCompanyPeoplePage = (
         (row) => row.profileId === person.profileId && row.participantType === person.participantType && projects.has(row.projectId),
       );
       return {
+        companyAdmin: companyAdminOf(state, companyId, person.participantType, person.profileId) !== undefined,
         displayName: person.displayName,
         faceStatus: face(person.profileId),
         participantType: person.participantType,
@@ -242,7 +284,7 @@ export const demoCompanyPeoplePage = (
           status: row.status,
           teamName: row.teamName,
         })),
-        registrationStatus: registration(person),
+        registrationStatus: person.registration,
       };
     }),
     page,
