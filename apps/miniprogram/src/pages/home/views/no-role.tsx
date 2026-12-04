@@ -1,8 +1,11 @@
+import Taro from "@tarojs/taro";
 import { useState } from "react";
 
 import {
   AppHeader,
   BottomNav,
+  Button,
+  Links,
   Notice,
   Screen,
   Sign,
@@ -12,11 +15,12 @@ import {
 import { errorMessage } from "../../../services/error-messages";
 import { useSession } from "../../../store/session";
 
+import { canJoinTemporaryTask, TEMPORARY_JOIN_URL } from "./no-role-view";
 import { APP_NAME } from "./parts";
 
 /** 已经绑定、还没分配角色：一句话说清现在的情况，给一个刷新。 */
 export const NoRoleHome = (): JSX.Element => {
-  const { refreshMe } = useSession();
+  const { refreshMe, state } = useSession();
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const reload = (): void => {
@@ -41,6 +45,16 @@ export const NoRoleHome = (): JSX.Element => {
         </SignButton>
       </Sign>
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {canJoinTemporaryTask(state.me?.profile.type ?? null) ? (
+        <Links>
+          <Button
+            variant="text"
+            onClick={() => void Taro.navigateTo({ url: TEMPORARY_JOIN_URL })}
+          >
+            输入邀请码，加入临时任务
+          </Button>
+        </Links>
+      ) : null}
       <BottomNav active="home" />
     </Screen>
   );

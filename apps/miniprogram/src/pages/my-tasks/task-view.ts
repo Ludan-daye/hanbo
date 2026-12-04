@@ -107,3 +107,6 @@ export const startedAtLabel = (startedAt: string, date: string): string => {
     ? formatChinaHm(startedAt)
     : `${Number(month)}月${Number(dayOfMonth)}日 ${formatChinaHm(startedAt)}`;
 };
+
+/** 从“还没有分配角色”那一屏带着 join=1 进来时，直接打开输入邀请码的一屏（B09）。 */
+export const opensJoin = (param: string | undefined): boolean => param === "1";

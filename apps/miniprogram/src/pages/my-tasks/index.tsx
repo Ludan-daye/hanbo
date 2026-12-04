@@ -36,6 +36,7 @@ import { useSession } from "../../store/session";
 import {
   canApplyFinishMakeup,
   finishMakeupDays,
+  opensJoin,
   canApplyStartMakeup,
   canPunchTask,
   startReminded,
@@ -192,7 +193,9 @@ export default function MyTasks(): JSX.Element {
   const [tasks, setTasks] = useState<readonly TeamTask[] | null>(null);
   const [briefings, setBriefings] = useState<readonly SafetyBriefing[]>([]);
   const [code, setCode] = useState<string>("");
-  const [joining, setJoining] = useState<boolean>(false);
+  const [joining, setJoining] = useState<boolean>(() =>
+    opensJoin(Taro.getCurrentInstance().router?.params.join),
+  );
   // 正在提交的是哪一个操作；没有在提交时为 null。
   const [busyAt, setBusyAt] = useState<string | null>(null);
   const busy = busyAt !== null;
