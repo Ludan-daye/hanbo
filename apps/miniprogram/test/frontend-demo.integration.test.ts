@@ -3,7 +3,7 @@ import type { TeamTaskTemplatePage, TeamTaskDefaults } from "@construction/domai
 import { taskPointCode, type AttendanceSafetyNotice, type AttendanceSafetyReceipt } from "@construction/domain";
 import { memberRoleFields, memberRoleAssignments } from "../src/services/member-roles";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { NewTaskInvitation, TaskJoinResult, SafetyBriefing, TeamDailySummary, TeamTask, TeamTaskWorker } from "@construction/domain";
+import type { NewTaskInvitation, NewTeamWorker, TaskJoinResult, SafetyBriefing, TeamDailySummary, TeamTask, TeamTaskWorker } from "@construction/domain";
 import type { MyProjectDetail } from "@construction/domain";
 import Taro from "@tarojs/taro";
 
@@ -99,6 +99,43 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("standalone frontend workflows using persistent demo storage", () => {
+  test("a team leader adds a regular worker to their own team and sees the invitation code once", async () => {
+    await login("dev-team");
+    const body = { displayName: "新来钢筋", phone: "13800000991", workType: "钢筋工" };
+    await expect(
+      client.request("/team-work/teams/demo-team-2/workers", { method: "POST", data: body }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    await expect(
+      client.request("/team-work/teams/demo-team/workers", { method: "POST", data: { ...body, teamId: "demo-team-2" } }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      client.request("/team-work/teams/demo-team/workers", { method: "POST", data: { ...body, workType: "TEAM_LEADER" } }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    const created = await client.request<NewTeamWorker>("/team-work/teams/demo-team/workers", { method: "POST", data: body });
+    expect(created.invitation.code.length).toBeGreaterThan(0);
+    expect(Date.parse(created.invitation.expiresAt) - Date.now()).toBeGreaterThan(6.9 * 86400000);
+    const person = readDemoState().people.find((row) => row.memberId === created.memberId);
+    expect(person).toMatchObject({
+      profileId: created.profileId,
+      projectId: "demo-project",
+      teamId: "demo-team",
+      participantType: "WORKER",
+      projectRoleLabel: "钢筋工",
+      workType: "钢筋工",
+      requiresAttendance: true,
+      status: "ACTIVE",
+      additionalRoles: [],
+    });
+    expect(readDemoState().invitations.filter((row) => row.profileId === created.profileId)).toHaveLength(1);
+    await expect(
+      client.request("/team-work/teams/demo-team/workers", { method: "POST", data: { ...body, displayName: "另一个人" } }),
+    ).rejects.toThrow("此项目已有相同手机号的成员，请编辑已有档案。");
+    await login("dev-worker");
+    await expect(
+      client.request("/team-work/teams/demo-team/workers", { method: "POST", data: { ...body, phone: "13800000992" } }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
   test("six-digit invitation matches the worker account, project, team and task", async () => {
     await login("dev-team");
     const path: string = "/team-work/teams/demo-team";

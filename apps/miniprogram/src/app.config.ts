@@ -14,6 +14,7 @@ export default defineAppConfig({
     "pages/team-makeups/index",
     "pages/team-attendance/index",
     "pages/team-work/index",
+    "pages/team-add-worker/index",
     "pages/team-safety/index",
     "pages/safety-credit/index",
     "pages/my-safety-credit/index",

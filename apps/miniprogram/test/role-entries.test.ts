@@ -33,7 +33,7 @@ describe("FEATURES", () => {
     expect(FEATURES.worker.map((feature) => feature.url)).toEqual(PERSONAL);
   });
 
-  test("the team leader has exactly the six team entries, in the order of the home grid", () => {
+  test("the team leader has exactly the seven team entries, in the order of the home grid", () => {
     expect(FEATURES.teamLeader.map((feature) => feature.title)).toEqual([
       "工作安排",
       "班组安全",
@@ -41,6 +41,7 @@ describe("FEATURES", () => {
       "打卡安排",
       "补卡审批",
       "班组考勤",
+      "添加工人",
     ]);
   });
 

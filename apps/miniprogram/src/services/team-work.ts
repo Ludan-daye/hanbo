@@ -1,5 +1,6 @@
 import type {
   NewTaskInvitation,
+  NewTeamWorker,
   SafetyBriefing,
   SafetyBriefingInput,
   SafetyIssue,
@@ -16,6 +17,7 @@ import type {
   TeamTask,
   TeamTaskInput,
   TeamTaskWorker,
+  TeamWorkerInput,
 } from "@construction/domain";
 import { apiClient } from "./client";
 
@@ -27,6 +29,12 @@ export const fetchTaskWorkers = (
   teamId: string,
 ): Promise<readonly TeamTaskWorker[]> =>
   apiClient.request(`${teamPath(teamId)}/workers`, { method: "GET" });
+/** 班组长给本班组加一个正式工人；返回的邀请码只有这一次能看到。 */
+export const addTeamWorker = (
+  teamId: string,
+  data: TeamWorkerInput,
+): Promise<NewTeamWorker> =>
+  apiClient.request(`${teamPath(teamId)}/workers`, { method: "POST", data });
 export const fetchTeamTaskDefaults = (
   teamId: string,
   date: string,
