@@ -1,3 +1,4 @@
+import { View } from "@tarojs/components";
 import Taro from "@tarojs/taro";
 import { useEffect, useState } from "react";
 
@@ -34,7 +35,6 @@ import { useManagedProjectId } from "../../hooks/use-management-scope";
 import { canGrantProjectAdmin } from "../../routing/projectAdmin";
 import { useSessionGuard } from "../../hooks/use-session-guard";
 import { participantPermissionRole } from "../../routing/permissionLevels";
-import { memberRoleFields } from "../../services/member-roles";
 import type {
   ManagedParticipant,
   MemberRoleAssignment,
@@ -67,7 +67,18 @@ const TRANSFER_MODES: ReadonlyArray<{ readonly value: TransferMode; readonly lab
 import { useSession } from "../../store/session";
 import { errorMessage } from "../../services/error-messages";
 
-import { sourceStatus } from "./reuse-view";
+import {
+  arrangedFields,
+  personName,
+  reuseBody,
+  reuseResultSummary,
+  reuseSummaryHeadline,
+  sharedArrangement,
+  sourceStatus,
+  submitEach,
+  toggleSelection,
+  type ReuseArrangement,
+} from "./reuse-view";
 
 /**
  * 来源项目：自己也管的项目直接复用；本公司别的项目要向公司管理员申请（决定 6）。
@@ -80,7 +91,7 @@ export default function PersonReuse(): JSX.Element {
   const { state } = useSession();
   const projectId: string | null = useManagedProjectId(state.me);
   const initialTeamId: string | undefined = Taro.useRouter().params.teamId;
-  // 两步：先选人，再安排岗位。同一个页面里切换。
+  // 两步：先勾人（可以多个），再给他们一起安排岗位。同一个页面里切换。
   const [step, setStep] = useState<"pick" | "arrange">("pick");
   const [sources, setSources] = useState<readonly SourceProject[] | null>(null);
   const [transfers, setTransfers] = useState<readonly TransferRequest[]>([]);
@@ -91,7 +102,7 @@ export default function PersonReuse(): JSX.Element {
   const [teams, setTeams] = useState<readonly ProjectTeam[]>([]);
   const [teamId, setTeamId] = useState<string | null>(initialTeamId ?? null);
   const [people, setPeople] = useState<ParticipantPage | null>(null);
-  const [selected, setSelected] = useState<ManagedParticipant | null>(null);
+  const [selected, setSelected] = useState<readonly ManagedParticipant[]>([]);
   const [roles, setRoles] = useState<readonly MemberRoleAssignment[]>([
     { roleCode: "WORKER", teamId: null },
   ]);
@@ -104,6 +115,10 @@ export default function PersonReuse(): JSX.Element {
   // 向公司申请时选调走（默认，原项目办退场）还是兼任（Q11）。
   const [mode, setMode] = useState<TransferMode>("MOVE");
   const [busy, setBusy] = useState<boolean>(false);
+  // 逐个办理时已经办完几个，按钮上显示进度。
+  const [progress, setProgress] = useState<number>(0);
+  // 有人没成功时留在安排页，写明谁没成功、为什么；成功的已从名单里拿掉。
+  const [summary, setSummary] = useState<ReturnType<typeof reuseResultSummary> | null>(null);
   // 提交后停在结果上说清楚办成了什么，不再一声不响地退回去。
   const [done, setDone] = useState<{ readonly title: string; readonly sub: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -146,8 +161,7 @@ export default function PersonReuse(): JSX.Element {
   useEffect(() => {
     const timer = setTimeout((): void => {
       const next = searchInput.trim();
-      // 名单换了，原来选的人可能已经不在眼前：不能让“下一步”对着看不见的人。
-      if (next !== search || page !== 1) setSelected(null);
+      // 换关键词、翻页都不清掉已勾的人：安排页会把勾着的人逐个列出来。
       setSearch(next);
       setPage(1);
     }, 350);
@@ -188,101 +202,121 @@ export default function PersonReuse(): JSX.Element {
       cancelled = true;
     };
   }, [sourceId, requesting, projectId, page, search, revision]);
-  const choose = (person: ManagedParticipant): void => {
+  const toggle = (person: ManagedParticipant): void => {
     try {
-      const primaryRole = participantPermissionRole(person);
-      setSelected(person);
-      setRoles([
-        {
-          roleCode: primaryRole,
-          teamId: primaryRole === "TEAM_LEADER" ? (initialTeamId ?? "") : null,
-        },
-      ]);
-      setRole(
-        ["WORKER", "TEAM_LEADER", "PROJECT_ADMIN"].includes(
-          person.projectRoleLabel,
-        )
-          ? (person.workType ?? "")
-          : person.projectRoleLabel,
-      );
-      setChecked(false);
-      setError(null);
+      participantPermissionRole(person);
     } catch (failure: unknown) {
       setError(errorMessage(failure, "这个人的岗位资料有问题，暂时不能复用。"));
+      return;
     }
+    setSelected(toggleSelection(selected, person));
+    setChecked(false);
+    setError(null);
+  };
+  const arrange = (): void => {
+    try {
+      // 岗位和职级只填一次：大家原来一样就预填，不一样就留给负责人填。
+      const prefill = sharedArrangement(selected, initialTeamId);
+      setRoles(prefill.roles);
+      setRole(prefill.post);
+    } catch (failure: unknown) {
+      setError(errorMessage(failure, "有人的岗位资料有问题，暂时不能复用。"));
+      return;
+    }
+    setChecked(false);
+    setError(null);
+    setSummary(null);
+    setStep("arrange");
   };
   const reselect = (): void => {
-    setSelected(null);
-    setRevision(revision + 1);
     setError(null);
     setChecked(false);
+    setSummary(null);
     setStep("pick");
   };
   const submit = async (): Promise<void> => {
-    if (!projectId || !selected || busy) return;
-    let fields: ReturnType<typeof memberRoleFields>;
+    if (!projectId || selected.length === 0 || busy) return;
+    const arrangement: ReuseArrangement = {
+      enteredAt,
+      post: role,
+      requiresAttendance,
+      roles,
+      teamId,
+    };
     try {
-      fields = memberRoleFields(
-        roles,
-        selected.participantType === "MANAGER" ? "WORKER" : role.trim(),
-        teamId,
-      );
-      if (!fields.projectRoleLabel) throw new Error("请填写本项目岗位。");
+      // 先把每个人的资料都拼一遍：表单不完整就一个都不发。
+      for (const person of selected) arrangedFields(person, arrangement);
     } catch (failure: unknown) {
       setChecked(true);
       setError(errorMessage(failure, "请检查本项目的身份。"));
       return;
     }
+    const count: number = selected.length;
     const confirmation = await Taro.showModal({
       title: requesting ? "向公司管理员申请" : "确认加入本项目",
-      content: requesting
-        ? mode === "MOVE"
-          ? "公司管理员同意后，他沿用档案和微信绑定加入本项目，原项目办退场。"
-          : "公司管理员同意后，他沿用档案和微信绑定加入本项目，原项目身份照旧。"
-        : "沿用档案和微信绑定，保留原项目记录。",
+      content: `${count > 1 ? `一共 ${count} 人，逐个办理。` : ""}${
+        requesting
+          ? mode === "MOVE"
+            ? "公司管理员同意后，沿用档案和微信绑定加入本项目，原项目办退场。"
+            : "公司管理员同意后，沿用档案和微信绑定加入本项目，原项目身份照旧。"
+          : "沿用档案和微信绑定，保留原项目记录。"
+      }`,
       confirmText: requesting ? "提交申请" : "确认加入",
     });
     if (!confirmation.confirm) return;
+    const batch: readonly ManagedParticipant[] = selected;
     setBusy(true);
+    setProgress(0);
     setError(null);
+    setSummary(null);
     try {
-      if (requesting) {
-        await requestTransfer(projectId, {
-          sourceProjectId: selected.projectId,
-          sourceMemberId: selected.memberId,
-          participantType: selected.participantType,
-          ...fields,
-          enteredAt,
-          mode,
-          requiresAttendance,
-        });
-        setDone({
-          title: "申请已提交",
-          sub: `${selected.displayName ?? "这个人"}从${source?.name ?? "原项目"}调到${targetName ?? "本项目"}，等公司管理员同意后加入${mode === "MOVE" ? "，原项目在进场前一天办退场" : "，原项目身份照旧"}。进度在下面“调人申请”里看。`,
-        });
-        setStep("pick");
-        setSelected(null);
-        setTransfers(await fetchProjectTransfers(projectId).catch((): readonly TransferRequest[] => transfers));
+      const results = await submitEach(
+        batch,
+        (person) =>
+          requesting
+            ? requestTransfer(projectId, { ...arrangedFields(person, arrangement), mode })
+            : reusePerson(projectId, reuseBody(person, arrangement)),
+        setProgress,
+      );
+      const succeeded = new Set<string>(
+        results.filter((row) => row.ok).map((row) => row.memberId),
+      );
+      // 成功的从名单和勾选里拿掉，没成功的留着勾，方便改好重试。
+      setSelected(batch.filter((person) => !succeeded.has(person.memberId)));
+      setPeople((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              items: current.items.filter((person) => !succeeded.has(person.memberId)),
+              total: Math.max(0, current.total - succeeded.size),
+            },
+      );
+      if (requesting && succeeded.size > 0)
+        setTransfers(
+          await fetchProjectTransfers(projectId).catch(
+            (): readonly TransferRequest[] => transfers,
+          ),
+        );
+      const outcome = reuseResultSummary(results);
+      if (outcome.failed.length > 0) {
+        setSummary(outcome);
         return;
       }
-      await reusePerson(projectId, {
-        sourceProjectId: selected.projectId,
-        sourceMemberId: selected.memberId,
-        participantType: selected.participantType,
-        expectedSourceUpdatedAt: selected.updatedAt,
-        expectedProfileUpdatedAt: selected.profileUpdatedAt,
-        ...fields,
-        enteredAt,
-        requiresAttendance,
-      });
-      setDone({
-        title: "已加入本项目",
-        sub: `${selected.displayName ?? "这个人"}已加入${targetName ?? "本项目"}，沿用原档案和微信绑定。`,
-      });
+      const subject: string =
+        batch.length === 1 ? (batch[0]!.displayName ?? "这个人") : `${batch.length} 人`;
+      setDone(
+        requesting
+          ? {
+              title: "申请已提交",
+              sub: `${subject}从${source?.name ?? "原项目"}调到${targetName ?? "本项目"}，等公司管理员同意后加入${mode === "MOVE" ? "，原项目在进场前一天办退场" : "，原项目身份照旧"}。进度在下面“调人申请”里看。`,
+            }
+          : {
+              title: "已加入本项目",
+              sub: `${subject}已加入${targetName ?? "本项目"}，沿用原档案和微信绑定。`,
+            },
+      );
       setStep("pick");
-      setSelected(null);
-    } catch (failure: unknown) {
-      setError(errorMessage(failure, "加入项目失败"));
     } finally {
       setBusy(false);
     }
@@ -295,23 +329,36 @@ export default function PersonReuse(): JSX.Element {
       </Screen>
     );
 
-  if (step === "arrange" && selected !== null) {
+  if (step === "arrange" && selected.length > 0) {
     // 只是工人时，才需要填岗位、选考勤班组；班组长和管理员的班组由身份决定。
     const onlyWorker = !roles.some(
       (assignment) => assignment.roleCode !== "WORKER",
     );
     return (
       <Screen header={<PageHeader title="安排岗位" onBack={reselect} />}>
+        {selected.length > 1 ? (
+          <SectionTitle>{`已选 ${selected.length} 人，点一下可以去掉`}</SectionTitle>
+        ) : null}
         <Sheet gap>
-          <Row
-            title={selected.displayName ?? "姓名待补录"}
-            avatar={personInitial(selected.displayName)}
-            sub={joinText([
-              selected.workType ?? "工种待补录",
-              selected.phone,
-              sourceStatus(selected.status, source?.status),
-            ])}
-          />
+          {selected.map((person) => (
+            <Row
+              key={person.memberId}
+              title={personName(person)}
+              avatar={personInitial(person.displayName)}
+              sub={joinText([
+                person.workType ?? "工种待补录",
+                person.phone,
+                sourceStatus(person.status, source?.status),
+              ])}
+              onClick={
+                selected.length > 1 && !busy
+                  ? () => setSelected(toggleSelection(selected, person))
+                  : undefined
+              }
+            >
+              {selected.length > 1 ? <Check checked /> : null}
+            </Row>
+          ))}
         </Sheet>
         <SectionTitle>在本项目</SectionTitle>
         <Sheet>
@@ -323,7 +370,7 @@ export default function PersonReuse(): JSX.Element {
             invalid={checked}
             locked={canGrantProjectAdmin(state.me) ? [] : ["PROJECT_ADMIN"]}
           />
-          {onlyWorker && selected.participantType === "WORKER" ? (
+          {onlyWorker && selected.some((person) => person.participantType === "WORKER") ? (
             <FormInput
               label="本项目岗位"
               required
@@ -375,16 +422,20 @@ export default function PersonReuse(): JSX.Element {
             ? `公司管理员同意后加到${targetName ?? "本项目"}，沿用原档案和微信绑定。${mode === "MOVE" ? "调走：原项目在进场前一天办退场，记录保留。" : "兼任：原项目的身份照旧。"}`
             : `加到${targetName ?? "本项目"}后，沿用原档案和微信绑定，原项目的记录保留。`}
         </Notice>
+        {summary !== null ? (
+          <Notice tone="error">
+            <View>{reuseSummaryHeadline(summary, requesting)}</View>
+            {summary.failed.map((row, index) => (
+              <View key={index}>{`${row.name}：${row.reason}`}</View>
+            ))}
+          </Notice>
+        ) : null}
         {error ? <Notice tone="error">{error}</Notice> : null}
         <BottomBar
           primary={
-            requesting
-              ? busy
-                ? "提交中…"
-                : "提交申请"
-              : busy
-                ? "加入中…"
-                : "加入本项目"
+            busy
+              ? `${requesting ? "提交中" : "加入中"}… ${progress}/${selected.length}`
+              : `${requesting ? "提交申请" : "加入本项目"}${selected.length > 1 ? `（${selected.length} 人）` : ""}`
           }
           busy={busy}
           onPrimary={() => {
@@ -426,7 +477,7 @@ export default function PersonReuse(): JSX.Element {
               setRevision(revision + 1);
             }}
           >
-            再加一个人
+            继续加人
           </Button>
         </BottomBar>
       </Screen>
@@ -494,7 +545,8 @@ export default function PersonReuse(): JSX.Element {
                 const next = sources[picked];
                 if (!next || next.id === sourceId) return;
                 setSourceId(next.id);
-                setSelected(null);
+                // 换了来源项目，已勾的人清掉：申请和直接复用不能混在一次里办。
+                setSelected([]);
                 setPage(1);
                 setError(null);
               }}
@@ -538,11 +590,10 @@ export default function PersonReuse(): JSX.Element {
                     person.workType ?? "工种待补录",
                     sourceStatus(person.status, source?.status),
                   ])}
-                  onClick={() => choose(person)}
+                  onClick={() => toggle(person)}
                 >
                   <Check
-                    round
-                    checked={selected?.memberId === person.memberId}
+                    checked={selected.some((row) => row.memberId === person.memberId)}
                   />
                 </Row>
               ))}
@@ -553,10 +604,7 @@ export default function PersonReuse(): JSX.Element {
               {hasPrevious ? (
                 <Button
                   variant="text"
-                  onClick={() => {
-                    setSelected(null);
-                    setPage(page - 1);
-                  }}
+                  onClick={() => setPage(page - 1)}
                 >
                   上一页
                 </Button>
@@ -564,10 +612,7 @@ export default function PersonReuse(): JSX.Element {
               {hasNext ? (
                 <Button
                   variant="text"
-                  onClick={() => {
-                    setSelected(null);
-                    setPage(page + 1);
-                  }}
+                  onClick={() => setPage(page + 1)}
                 >
                   下一页
                 </Button>
@@ -578,9 +623,13 @@ export default function PersonReuse(): JSX.Element {
             <Notice tone="error">{error}</Notice>
           ) : null}
           <BottomBar
-            primary="下一步：安排岗位"
-            disabled={selected === null}
-            onPrimary={() => setStep("arrange")}
+            primary={
+              selected.length > 0
+                ? `下一步：安排岗位（已选 ${selected.length} 人）`
+                : "下一步：安排岗位"
+            }
+            disabled={selected.length === 0}
+            onPrimary={arrange}
           />
         </>
       )}
