@@ -106,7 +106,10 @@ export class CompanyPeopleService {
     };
   }
 
-  /** This person's memberships in this company only; 404 when they have none here. */
+  /**
+   * This person's memberships in this company only; 404 when they have none here, unless
+   * they are an active company administrator here (then with no memberships).
+   */
   async person(
     companyId: string,
     participantType: ParticipantTypeValue,
@@ -137,6 +140,7 @@ export class CompanyPeopleService {
       if (profile === null || profile.projectMemberships.length === 0)
         throw new NotFoundException({ message: "COMPANY_PERSON_NOT_FOUND", profileId });
       return {
+        companyAdmin: false,
         displayName: this.name(profile.encryptedName),
         isBound: profile.user?.isBound === true,
         memberships: profile.projectMemberships.map((member) => ({
@@ -186,6 +190,7 @@ export class CompanyPeopleService {
     const profile = await this.prisma.managerProfile.findUnique({
       where: { id: profileId },
       include: {
+        companyAppointments: { where: { companyId, status: "ACTIVE" }, select: { id: true } },
         user: { select: { isBound: true } },
         projectMemberships: {
           where: { project: { companyId } },
@@ -194,9 +199,11 @@ export class CompanyPeopleService {
         },
       },
     });
-    if (profile === null || profile.projectMemberships.length === 0)
+    const companyAdmin = (profile?.companyAppointments.length ?? 0) > 0;
+    if (profile === null || (profile.projectMemberships.length === 0 && !companyAdmin))
       throw new NotFoundException({ message: "COMPANY_PERSON_NOT_FOUND", profileId });
     return {
+      companyAdmin,
       displayName: profile.name,
       isBound: profile.user?.isBound === true,
       memberships: profile.projectMemberships.map((member) => ({
@@ -402,6 +409,9 @@ export class CompanyPeopleService {
    * Q8 (2026-11-21): one row per person (participantType + profileId), paginated. Step one
    * reads the matching memberships' profile ids (filters in SQL), step two narrows by
    * registration and photo state, sorts by phone and builds only the requested page.
+   * Active company administrators are added as managers (2026-12-04), also when they are
+   * in no project, but only when nothing narrows by project, membership status or role:
+   * those filters are about project posts, which such an administrator need not have.
    */
   async page(
     companyId: string,
@@ -427,7 +437,10 @@ export class CompanyPeopleService {
           : { roleCode: query.permissionRole };
     const wantWorkers = query.participantType !== "MANAGER";
     const wantManagers = query.participantType !== "WORKER" && query.registrationStatus === null;
-    const [workerRows, managerRows] = await Promise.all([
+    const wantAdmins = wantManagers && query.projectId === null && query.status === null && query.permissionRole === null;
+    const managerSearch: Prisma.ManagerProfileWhereInput =
+      search.length === 0 ? {} : { OR: [{ phone: { contains: search } }, { name: { contains: search, mode: "insensitive" } }] };
+    const [workerRows, managerRows, adminRows] = await Promise.all([
       wantWorkers
         ? this.prisma.projectWorkerMember.findMany({
             where: {
@@ -445,9 +458,15 @@ export class CompanyPeopleService {
               ...projectFilter,
               ...managerRole,
               ...(query.status === null ? {} : { status: query.status }),
-              ...(search.length === 0 ? {} : { manager: { OR: [{ phone: { contains: search } }, { name: { contains: search, mode: "insensitive" } }] } }),
+              ...(search.length === 0 ? {} : { manager: managerSearch }),
             },
             select: { managerId: true, manager: { select: { phone: true } } },
+          })
+        : Promise.resolve([]),
+      wantAdmins
+        ? this.prisma.companyManagerMember.findMany({
+            where: { companyId, status: "ACTIVE", ...(search.length === 0 ? {} : { managerProfile: managerSearch }) },
+            select: { managerProfileId: true, managerProfile: { select: { phone: true } } },
           })
         : Promise.resolve([]),
     ]);
@@ -457,6 +476,8 @@ export class CompanyPeopleService {
       keys.set(`WORKER:${row.workerId}`, { participantType: "WORKER", profileId: row.workerId, phone: row.worker.phone, registration: registrationState(row.worker.realNameStatus, row.worker.registrationCompletedAt) });
     for (const row of managerRows)
       keys.set(`MANAGER:${row.managerId}`, { participantType: "MANAGER", profileId: row.managerId, phone: row.manager.phone, registration: null });
+    for (const row of adminRows)
+      keys.set(`MANAGER:${row.managerProfileId}`, { participantType: "MANAGER", profileId: row.managerProfileId, phone: row.managerProfile.phone, registration: null });
     let candidates = [...keys.values()];
     // 已退场 across the whole company means gone from every project here, not just one.
     if (query.status === "EXITED" && query.projectId === null && candidates.length > 0) {
@@ -495,6 +516,7 @@ export class CompanyPeopleService {
       this.prisma.managerProfile.findMany({
         where: { id: { in: ids("MANAGER") } },
         select: {
+          companyAppointments: { where: { companyId, status: "ACTIVE" }, select: { id: true } },
           id: true, name: true, phone: true,
           projectMemberships: { where: { project: { companyId } }, select: { id: true, projectId: true, roleCode: true, status: true, project: { select: { name: true } }, teamScope: { select: { name: true } } }, orderBy: [{ enteredAt: "desc" }, { id: "asc" }] },
         },
@@ -506,6 +528,7 @@ export class CompanyPeopleService {
         if (key.participantType === "WORKER") {
           const profile = workers.find((row) => row.id === key.profileId)!;
           return {
+            companyAdmin: false,
             displayName: this.name(profile.encryptedName),
             faceStatus,
             participantType: "WORKER" as const,
@@ -521,6 +544,7 @@ export class CompanyPeopleService {
         }
         const profile = managers.find((row) => row.id === key.profileId)!;
         return {
+          companyAdmin: profile.companyAppointments.length > 0,
           displayName: profile.name,
           faceStatus,
           participantType: "MANAGER" as const,

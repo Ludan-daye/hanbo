@@ -553,6 +553,88 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)(
         const managers = await page("company", "participantType=MANAGER");
         expect(managers.items.every((row) => row.participantType === "MANAGER")).toBe(true);
       });
+
+      describe("company administrators who are in no project", (): void => {
+        let loneAdmin = "";
+        let memberAdmin = "";
+        let formerAdmin = "";
+        const appoint = async (name: string, phone: string, status: "ACTIVE" | "REVOKED", company = companyId): Promise<string> => {
+          const profile = await database.managerProfile.create({ data: { name, phone, status: "ACTIVE" } });
+          await database.companyManagerMember.create({
+            data: { companyId: company, managerProfileId: profile.id, status, ...(status === "REVOKED" ? { revokedAt: new Date() } : {}) },
+          });
+          return profile.id;
+        };
+        type AdminItem = PageItem & { companyAdmin: boolean; phone: string };
+
+        beforeAll(async (): Promise<void> => {
+          loneAdmin = await appoint("公司管理员乙", "13910000441", "ACTIVE");
+          memberAdmin = await appoint("公司管理员丙", "13910000442", "ACTIVE");
+          await database.projectManagerMember.create({
+            data: { projectId: p2, managerId: memberAdmin, roleCode: "WORKER", enteredAt: new Date("2026-10-01T00:00:00+08:00"), status: "ACTIVE" },
+          });
+          formerAdmin = await appoint("公司管理员丁", "13910000443", "REVOKED");
+          // An administrator of another company is not one of ours.
+          await appoint("别家管理员", "13910000444", "ACTIVE", otherCompanyId);
+        });
+
+        test("are listed under all projects, once, flagged as company administrators", async (): Promise<void> => {
+          const all = (await page("company", "page=1&pageSize=100")).items as AdminItem[];
+          const lone = all.filter((row) => row.profileId === loneAdmin);
+          expect(lone).toEqual([expect.objectContaining({ companyAdmin: true, participantType: "MANAGER", projectCount: 0, projects: [] })]);
+          const both = all.filter((row) => row.profileId === memberAdmin);
+          expect(both).toHaveLength(1);
+          expect(both[0]).toMatchObject({ companyAdmin: true, projectCount: 1 });
+          expect(both[0]!.projects.map((row) => row.projectId)).toEqual([p2]);
+          expect(all.map((row) => row.profileId)).not.toContain(formerAdmin);
+          expect(all.filter((row) => row.profileId !== loneAdmin && row.profileId !== memberAdmin).every((row) => row.companyAdmin === false)).toBe(true);
+          const other = (await get("other", `/management/companies/${otherCompanyId}/people-page`)) as { items: AdminItem[] };
+          expect(other.items.map((row) => row.phone)).toContain("13910000444");
+          expect((await page("company", "search=13910000444")).total).toBe(0);
+        });
+
+        test("only project memberships match a project, status or role filter", async (): Promise<void> => {
+          const ids = async (query: string): Promise<string[]> => (await page("company", query)).items.map((row) => row.profileId);
+          expect(await ids(`projectId=${p2}`)).not.toContain(loneAdmin);
+          expect(await ids(`projectId=${p2}`)).toContain(memberAdmin);
+          expect(await ids("status=ACTIVE")).not.toContain(loneAdmin);
+          expect(await ids("status=EXITED")).not.toContain(loneAdmin);
+          expect(await ids("permissionRole=WORKER")).not.toContain(loneAdmin);
+          expect(await ids("participantType=WORKER")).not.toContain(loneAdmin);
+          expect(await ids("registrationStatus=NOT_SUBMITTED")).not.toContain(loneAdmin);
+          // Name and phone search, and the photo filter, work as for anyone else.
+          expect(await ids(`search=${encodeURIComponent("管理员乙")}`)).toEqual([loneAdmin]);
+          expect(await ids("search=13910000441")).toEqual([loneAdmin]);
+          expect(await ids("participantType=MANAGER&faceStatus=NONE")).toContain(loneAdmin);
+          expect(await ids("faceStatus=PENDING")).not.toContain(loneAdmin);
+        });
+
+        test("open on the person page with no posts instead of 404", async (): Promise<void> => {
+          const base = `/management/companies/${companyId}/people/MANAGER`;
+          expect(await get("company", `${base}/${loneAdmin}`)).toMatchObject({
+            companyAdmin: true,
+            displayName: "公司管理员乙",
+            memberships: [],
+            participantType: "MANAGER",
+            phone: "13910000441",
+            profileId: loneAdmin,
+          });
+          const both = await get("company", `${base}/${memberAdmin}`);
+          expect(both.companyAdmin).toBe(true);
+          expect(both.memberships.map((row: { projectId: string }) => row.projectId)).toEqual([p2]);
+          expect((await get("company", `${base}/${managerId}`)).companyAdmin).toBe(false);
+          expect((await get("company", `/management/companies/${companyId}/people/WORKER/${workerIds.get("w1")}`)).companyAdmin).toBe(false);
+          expect((await get("company", `${base}/${formerAdmin}`, 404)).message).toBe("COMPANY_PERSON_NOT_FOUND");
+          expect((await get("other", `/management/companies/${otherCompanyId}/people/MANAGER/${loneAdmin}`, 404)).message).toBe("COMPANY_PERSON_NOT_FOUND");
+          // Offboarding has nothing to act on for someone in no project.
+          const offboard = await http()
+            .post(`${base}/${loneAdmin}/offboard`)
+            .auth(auth("company"), { type: "bearer" })
+            .send({ effectiveDate: "2026-11-21", mode: "EXIT_ALL" })
+            .expect(409);
+          expect(offboard.body.message).toBe("OFFBOARD_NOTHING_TO_CHANGE");
+        });
+      });
     });
 
     describe("company defaults and profile", (): void => {
