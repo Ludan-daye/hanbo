@@ -14,7 +14,10 @@ import {
   type PendingMakeup,
 } from "../../../services/makeups";
 import { fetchTeamDailyReport } from "../../../services/management";
-import type { DailyReport } from "../../../services/management.types";
+import type {
+  DailyReport,
+  WorkRoleScope,
+} from "../../../services/management.types";
 import { chinaToday } from "../../../services/time";
 import { leaderPunchSummary } from "../../../services/worker-home-selection";
 import {
@@ -41,8 +44,13 @@ import {
  */
 export const LeaderHome = ({
   me,
+  scopeId,
+  onChooseScope,
 }: {
   readonly me: MeResponse;
+  /** 工作台选的范围；没有时首页自己定。 */
+  readonly scopeId?: string | null;
+  readonly onChooseScope?: (scope: WorkRoleScope) => void;
 }): JSX.Element => {
   const userId = me.user.id;
   const { revision, refresh } = usePageRefresh();
@@ -52,6 +60,8 @@ export const LeaderHome = ({
     scopeType: "TEAM",
     revision,
     waitForList: true,
+    chosenId: scopeId,
+    onChoose: onChooseScope,
   });
   const team = choice.scope;
   const teamId = team?.scopeId ?? null;

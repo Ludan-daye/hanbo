@@ -15,6 +15,7 @@ import {
 import { useCachedRead } from "../../hooks/use-cached-read";
 import { usePageRefresh } from "../../hooks/use-page-refresh";
 import { useSessionGuard } from "../../hooks/use-session-guard";
+import { useWorkScope } from "../../hooks/use-work-scope";
 import { PANEL_LABELS } from "../../routing/features";
 import { roleHomePanel, type PanelKey } from "../../routing/roleHome";
 import { errorMessage } from "../../services/error-messages";
@@ -33,6 +34,7 @@ import type {
   WorkRoleScope,
 } from "../../services/management.types";
 import { chinaToday } from "../../services/time";
+import { pickWorkScope } from "../../services/work-scope";
 import {
   fetchSystemOverview,
   type SystemOverview,
@@ -64,10 +66,11 @@ export default function Workspace(): JSX.Element {
   const { state } = useSession();
   const { revision, refresh } = usePageRefresh();
   const [scopes, setScopes] = useState<readonly WorkRoleScope[] | null>(null);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [choosing, setChoosing] = useState<boolean>(false);
   const userId = state.me?.user.id;
+  // 选的职级记在本机（按账号分开），首页也跟着；重新打开还是上次的。
+  const work = useWorkScope(userId);
   useEffect(() => {
     let cancelled = false;
     setError(null);
@@ -82,8 +85,11 @@ export default function Workspace(): JSX.Element {
       cancelled = true;
     };
   }, [revision, userId]);
+  // 选过的已经不在了（被撤职），就回到第一个，也就是最高职级。
   const selected: WorkRoleScope | undefined =
-    scopes?.find((scope) => scopeKey(scope) === selectedKey) ?? scopes?.[0];
+    scopes === null
+      ? undefined
+      : pickWorkScope<WorkRoleScope>(scopes, work.savedKey, scopeKey);
   const panel = roleHomePanel(selected?.roleCode ?? null);
   // 班组长的补卡审批后面写还有几条没批。和首页用同一份缓存，刚从首页过来不用再读。
   const teamId =
@@ -166,7 +172,7 @@ export default function Workspace(): JSX.Element {
           current={selected}
           showRole
           onChoose={(scope) => {
-            setSelectedKey(scopeKey(scope));
+            work.save(scopeKey(scope));
             setChoosing(false);
           }}
           onCancel={() => setChoosing(false)}
