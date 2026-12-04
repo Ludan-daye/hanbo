@@ -19,6 +19,6 @@ import { TeamsService } from "./teams.service.js";
   imports: [AuthModule, AuthorizationModule, PrismaModule],
   controllers: [CompanyPeopleController, CompanySettingsController, ManagementController],
   providers: [CompanyPeopleService, CompanySettingsService, ManagementService, ParticipantsService, RegistrationReviewService, TeamsService, TransferRequestsService],
-  exports: [ManagementService]
+  exports: [ManagementService, ParticipantsService]
 })
 export class ManagementModule {}

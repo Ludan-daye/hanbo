@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import type {
   BindingInvitation,
   ManagerProfile,
+  Prisma,
   Project,
   ProjectManagerMember,
   ProjectWorkerMember,
@@ -78,40 +79,63 @@ export class BindingsService {
     await this.getProjectOrThrow(projectId);
     const target =
       request.targetType === "WORKER"
-        ? await this.getWorkerBindingTarget(projectId, request.profileId)
+        ? await this.getWorkerBindingTarget(this.prisma, projectId, request.profileId)
         : await this.getManagerBindingTarget(projectId, request.profileId);
+
+    return this.prisma.$transaction(
+      (transaction): Promise<BindingInvitationResponse> =>
+        this.insertInvitation(transaction, projectId, actorUserId, target)
+    );
+  }
+
+  /**
+   * The same worker invitation inside the caller's transaction, so a profile created in
+   * that transaction (a team leader adding a worker) gets its code or is rolled back with it.
+   */
+  async createWorkerInvitationInTransaction(
+    transaction: Prisma.TransactionClient,
+    projectId: string,
+    actorUserId: string,
+    profileId: string
+  ): Promise<BindingInvitationResponse> {
+    const target = await this.getWorkerBindingTarget(transaction, projectId, profileId);
+
+    return this.insertInvitation(transaction, projectId, actorUserId, target);
+  }
+
+  private async insertInvitation(
+    transaction: Prisma.TransactionClient,
+    projectId: string,
+    actorUserId: string,
+    target: BindingTarget
+  ): Promise<BindingInvitationResponse> {
     const { code, codeHash, expiresAt } = issueInvitationCode(new Date());
+    const invitation = await transaction.bindingInvitation.create({
+      data: {
+        acceptedByUserId: null,
+        codeHash,
+        createdByUserId: actorUserId,
+        expiresAt,
+        managerProfileId: target.managerProfileId,
+        status: "PENDING",
+        targetType: target.targetType,
+        usedAt: null,
+        workerProfileId: target.workerProfileId
+      }
+    });
 
-    const invitation = await this.prisma.$transaction(async (transaction): Promise<BindingInvitation> => {
-      const created = await transaction.bindingInvitation.create({
-        data: {
-          acceptedByUserId: null,
-          codeHash,
-          createdByUserId: actorUserId,
-          expiresAt,
-          managerProfileId: target.managerProfileId,
-          status: "PENDING",
-          targetType: target.targetType,
-          usedAt: null,
-          workerProfileId: target.workerProfileId
+    await transaction.auditLog.create({
+      data: {
+        action: "binding.invitation.create",
+        actorUserId,
+        entityId: invitation.id,
+        entityType: "binding_invitation",
+        metadata: {
+          profileId: target.profileId,
+          projectId,
+          targetType: target.targetType
         }
-      });
-
-      await transaction.auditLog.create({
-        data: {
-          action: "binding.invitation.create",
-          actorUserId,
-          entityId: created.id,
-          entityType: "binding_invitation",
-          metadata: {
-            profileId: target.profileId,
-            projectId,
-            targetType: target.targetType
-          }
-        }
-      });
-
-      return created;
+      }
     });
 
     return createBindingInvitationResponse(projectId, code, invitation, target.profileId);
@@ -134,8 +158,12 @@ export class BindingsService {
     return project;
   }
 
-  private async getWorkerBindingTarget(projectId: string, profileId: string): Promise<BindingTarget> {
-    const member = await this.prisma.projectWorkerMember.findUnique({
+  private async getWorkerBindingTarget(
+    client: Prisma.TransactionClient,
+    projectId: string,
+    profileId: string
+  ): Promise<BindingTarget> {
+    const member = await client.projectWorkerMember.findUnique({
       include: {
         worker: true
       },

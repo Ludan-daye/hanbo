@@ -39,6 +39,26 @@ const invitation = z
     phone: z.string().regex(/^1[3-9]\d{9}$/),
   })
   .strict();
+// The same limits as a project admin's 添加成员. The work type becomes the project post
+// (projectRoleLabel), so it must not name a role: that would make a leader or an admin.
+const ROLE_LABELS: readonly string[] = [
+  "TEAM_LEADER",
+  "PROJECT_ADMIN",
+  "COMPANY_ADMIN",
+  "SYSTEM_ADMIN",
+];
+const teamWorker = z
+  .object({
+    displayName: z.string().trim().min(1).max(30),
+    phone: z.string().regex(/^1\d{10}$/),
+    workType: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .refine((value) => !ROLE_LABELS.includes(value), "工种不能是职级"),
+  })
+  .strict();
 const briefing = z
   .object({
     workDate: day,
@@ -54,11 +74,15 @@ const issue = z
     severity: z.enum(["GENERAL", "SERIOUS"]),
   })
   .strict();
-const parse = <T>(schema: z.ZodType<T>, body: unknown): T => {
+const parse = <T>(
+  schema: z.ZodType<T>,
+  body: unknown,
+  message: string = "填写内容有误，请检查日期、时间和必填项。",
+): T => {
   const result = schema.safeParse(body);
   if (!result.success)
     throw new BadRequestException({
-      message: "填写内容有误，请检查日期、时间和必填项。",
+      message,
       fields: result.error.issues.map((item) => ({
         path: item.path,
         message: item.message,
@@ -88,6 +112,8 @@ export const parseTaskMembers = (body: unknown): readonly string[] =>
   ).memberIds;
 export const parseInvitation = (body: unknown): z.infer<typeof invitation> =>
   parse(invitation, body);
+export const parseTeamWorker = (body: unknown): z.infer<typeof teamWorker> =>
+  parse(teamWorker, body, "请填写姓名、11 位手机号和工种。");
 export const parseBriefing = (body: unknown): z.infer<typeof briefing> =>
   parse(briefing, body);
 export const parseIssue = (body: unknown): z.infer<typeof issue> =>

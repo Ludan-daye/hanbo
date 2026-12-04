@@ -958,5 +958,212 @@ describe.skipIf(process.env.DATABASE_FOUNDATION_TEST_URL === undefined)(
         ).count,
       ).toBeGreaterThan(10);
     });
+
+    test("a team leader adds a regular worker to the team they lead and gets the profile invitation code once", async () => {
+      const server = app.getHttpServer();
+      const workerRole = await db.role.findUniqueOrThrow({
+        where: { code: "WORKER" },
+      });
+      const adminRole = await db.role.findUniqueOrThrow({
+        where: { code: "PROJECT_ADMIN" },
+      });
+      const plainWorkerToken = await makeUser(
+        "team-work-plain-worker",
+        "普通工人",
+        "13800000791",
+        true,
+      );
+      await db.userRole.create({
+        data: {
+          userId: "team-work-plain-worker",
+          roleId: workerRole.id,
+          scopeType: "PROJECT",
+          scopeId: projectId,
+        },
+      });
+      const adminToken = await makeUser(
+        "team-work-project-admin",
+        "项目管理",
+        "13800000792",
+        true,
+      );
+      await db.userRole.create({
+        data: {
+          userId: "team-work-project-admin",
+          roleId: adminRole.id,
+          scopeType: "PROJECT",
+          scopeId: projectId,
+        },
+      });
+      const body = { displayName: "新来钢筋", phone: "13800000793", workType: "钢筋工" };
+      // 别的班组、工人身份、没有职级的人一律不行。
+      await request(server)
+        .post(`/team-work/teams/${otherTeamId}/workers`)
+        .auth(leaderToken, { type: "bearer" })
+        .send(body)
+        .expect(403);
+      await request(server)
+        .post(`${path}/workers`)
+        .auth(plainWorkerToken, { type: "bearer" })
+        .send(body)
+        .expect(403);
+      await request(server)
+        .post(`${path}/workers`)
+        .auth(strangerToken, { type: "bearer" })
+        .send(body)
+        .expect(403);
+      // 只认姓名、手机号、工种；班组、身份、附加职级都不能从请求里带进来。
+      for (const extra of [
+        { teamId: otherTeamId },
+        { projectRoleLabel: "TEAM_LEADER" },
+        { additionalRoles: [{ roleCode: "TEAM_LEADER", teamId }] },
+        { participantType: "MANAGER" },
+        { requiresAttendance: false },
+        { status: "SUSPENDED" },
+      ])
+        await request(server)
+          .post(`${path}/workers`)
+          .auth(leaderToken, { type: "bearer" })
+          .send({ ...body, ...extra })
+          .expect(400);
+      // 工种会成为本项目岗位：不能借它当上班组长或管理员。
+      for (const workType of ["TEAM_LEADER", "PROJECT_ADMIN", "COMPANY_ADMIN", "SYSTEM_ADMIN"])
+        await request(server)
+          .post(`${path}/workers`)
+          .auth(leaderToken, { type: "bearer" })
+          .send({ ...body, workType })
+          .expect(400);
+      for (const invalid of [
+        { ...body, displayName: " " },
+        { ...body, phone: "1380000079" },
+        { ...body, workType: "" },
+        { displayName: body.displayName, phone: body.phone },
+      ])
+        await request(server)
+          .post(`${path}/workers`)
+          .auth(leaderToken, { type: "bearer" })
+          .send(invalid)
+          .expect(400);
+      expect(
+        await db.workerProfile.count({ where: { phone: body.phone } }),
+      ).toBe(0);
+
+      const before = new Date();
+      const created = await request(server)
+        .post(`${path}/workers`)
+        .auth(leaderToken, { type: "bearer" })
+        .send(body)
+        .expect(201);
+      expect(Object.keys(created.body).sort()).toEqual([
+        "invitation",
+        "memberId",
+        "profileId",
+      ]);
+      expect(Object.keys(created.body.invitation).sort()).toEqual([
+        "code",
+        "expiresAt",
+      ]);
+      const member = await db.projectWorkerMember.findUniqueOrThrow({
+        where: { id: created.body.memberId },
+        include: { worker: true, additionalRoles: true },
+      });
+      expect(member).toMatchObject({
+        projectId,
+        teamId,
+        workerId: created.body.profileId,
+        projectRoleLabel: "钢筋工",
+        requiresAttendance: true,
+        status: "ACTIVE",
+        exitedAt: null,
+        additionalRoles: [],
+      });
+      expect(member.enteredAt.getTime()).toBeGreaterThanOrEqual(
+        before.getTime() - 1000,
+      );
+      expect(member.enteredAt.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(member.worker).toMatchObject({
+        phone: body.phone,
+        workType: "钢筋工",
+        userId: null,
+        employmentStatus: "ACTIVE",
+        realNameStatus: "PENDING",
+        faceProfileStatus: "PENDING",
+      });
+      expect(member.worker.encryptedName.startsWith("name-v1:")).toBe(true);
+      expect(member.worker.encryptedName).not.toContain(body.displayName);
+      const invitation = await db.bindingInvitation.findFirstOrThrow({
+        where: { workerProfileId: created.body.profileId },
+      });
+      expect(invitation).toMatchObject({
+        status: "PENDING",
+        targetType: "WORKER",
+        createdByUserId: "team-work-leader",
+        managerProfileId: null,
+        codeHash: createHash("sha256")
+          .update(created.body.invitation.code)
+          .digest("hex"),
+      });
+      expect(invitation.expiresAt.toISOString()).toBe(
+        created.body.invitation.expiresAt,
+      );
+      expect(invitation.expiresAt.getTime() - Date.now()).toBeGreaterThan(
+        7 * 86400000 - 60000,
+      );
+      expect(invitation.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(
+        7 * 86400000,
+      );
+      const audits = await db.auditLog.findMany({
+        where: {
+          actorUserId: "team-work-leader",
+          OR: [
+            { entityId: created.body.memberId },
+            { entityId: invitation.id },
+          ],
+        },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(audits.map((row) => row.action)).toEqual([
+        "project.member.create",
+        "binding.invitation.create",
+      ]);
+      expect(audits[0]!.projectId).toBe(projectId);
+      expect(audits[1]!.metadata).toMatchObject({
+        profileId: created.body.profileId,
+        projectId,
+        targetType: "WORKER",
+      });
+
+      // 同一个手机号再加一次：和项目管理员“添加成员”同样的错误。
+      const leaderDuplicate = await request(server)
+        .post(`${path}/workers`)
+        .auth(leaderToken, { type: "bearer" })
+        .send({ ...body, displayName: "另一个人" })
+        .expect(409);
+      const adminDuplicate = await request(server)
+        .post(`/management/projects/${projectId}/participants`)
+        .auth(adminToken, { type: "bearer" })
+        .send({
+          displayName: "另一个人",
+          phone: body.phone,
+          participantType: "WORKER",
+          projectRoleLabel: "钢筋工",
+          workType: "钢筋工",
+          teamId,
+          requiresAttendance: true,
+          status: "ACTIVE",
+          enteredAt: new Date().toISOString(),
+          exitedAt: null,
+          expectedUpdatedAt: null,
+          expectedProfileUpdatedAt: null,
+        })
+        .expect(409);
+      expect(leaderDuplicate.body.message).toBe(
+        "PROJECT_MEMBER_PHONE_ALREADY_EXISTS",
+      );
+      expect(leaderDuplicate.body.message).toBe(adminDuplicate.body.message);
+      expect(
+        await db.workerProfile.count({ where: { phone: body.phone } }),
+      ).toBe(1);
+    });
   },
 );
