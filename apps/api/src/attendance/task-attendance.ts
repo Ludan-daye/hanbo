@@ -312,9 +312,16 @@ export const resolveTaskMakeup = async (
 export const assertNoOpenTask = async (
   db: Prisma.TransactionClient,
   workerId: string,
+  now: Date = new Date(),
 ): Promise<void> => {
+  // Only a task started today counts as work still under way. A start left open from an earlier
+  // day is a missed finish, applied for afterwards; it must not lock the worker out (B10, 2026-12-03).
   const open = await db.teamTaskAssignment.findFirst({
-    where: { startedAt: { not: null }, finishedAt: null, member: { workerId } },
+    where: {
+      startedAt: { gte: new Date(`${chinaDate(now)}T00:00:00+08:00`) },
+      finishedAt: null,
+      member: { workerId },
+    },
   });
   if (open !== null)
     throw new ConflictException({

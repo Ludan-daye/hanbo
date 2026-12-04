@@ -5,6 +5,7 @@ import {
   canApplyFinishMakeup,
   canApplyStartMakeup,
   canPunchTask,
+  finishMakeupDays,
   primaryTaskId,
   startReminded,
   startedAtLabel,
@@ -60,20 +61,34 @@ describe("我的任务：进度和能做的操作", () => {
 
   it("开了工还没完工才能申请完工补卡", () => {
     const open = { status: "OPEN" } as const;
-    expect(canApplyFinishMakeup(open, me(), true)).toBe(false);
-    expect(canApplyFinishMakeup(open, me({ startedAt: started }), true)).toBe(
-      true,
-    );
+    expect(canApplyFinishMakeup(open, me())).toBe(false);
+    expect(canApplyFinishMakeup(open, me({ startedAt: started }))).toBe(true);
     expect(
-      canApplyFinishMakeup(
-        open,
-        me({ startedAt: started, finishedAt: started }),
-        true,
-      ),
+      canApplyFinishMakeup(open, me({ startedAt: started, finishedAt: started })),
     ).toBe(false);
-    expect(canApplyFinishMakeup(open, me({ startedAt: started }), false)).toBe(
-      false,
-    );
+  });
+
+  it("不管看的是哪一天，漏打的完工卡都能补（B10）", () => {
+    // 开工是哪天就补哪天；以前只在看今天时给入口，过了当天就再也补不上。
+    expect(
+      canApplyFinishMakeup({ status: "OPEN" }, me({ startedAt: "2026-11-29T08:00:00.000Z" })),
+    ).toBe(true);
+  });
+
+  it("完工补卡从开工那天起选，最多到第二天，不晚于今天", () => {
+    expect(finishMakeupDays("2026-11-29T08:00:00.000Z", "2026-12-03")).toEqual({
+      first: "2026-11-29",
+      last: "2026-11-30",
+    });
+    // 北京时间 12-02 23:30 开工，过了零点才完工也能选到 12-03。
+    expect(finishMakeupDays("2026-12-02T15:30:00.000Z", "2026-12-03")).toEqual({
+      first: "2026-12-02",
+      last: "2026-12-03",
+    });
+    expect(finishMakeupDays("2026-12-03T01:00:00.000Z", "2026-12-03")).toEqual({
+      first: "2026-12-03",
+      last: "2026-12-03",
+    });
   });
 
   it("被提醒漏打开工卡、或任务时间已过还没开工，才能申请开工补卡", () => {

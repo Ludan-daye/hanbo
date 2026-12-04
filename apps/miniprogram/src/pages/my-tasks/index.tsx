@@ -35,6 +35,7 @@ import { chinaToday, formatChinaDate } from "../../services/time";
 import { useSession } from "../../store/session";
 import {
   canApplyFinishMakeup,
+  finishMakeupDays,
   canApplyStartMakeup,
   canPunchTask,
   startReminded,
@@ -81,13 +82,17 @@ const TaskCard = ({
   const startMakeup = mine.some((person) =>
     canApplyStartMakeup(task, person, Date.now()),
   );
-  const makeup =
-    startMakeup ||
-    mine.some((person) => canApplyFinishMakeup(task, person, isToday));
+  const finisher = mine.find((person) => canApplyFinishMakeup(task, person));
+  const makeup = startMakeup || finisher !== undefined;
   const startDay = formatChinaDate(task.startsAt);
+  // 完工补卡带上开工那天和最晚能选的一天，日期不再被锁成今天（B10）。
+  const finishDays =
+    finisher?.startedAt ? finishMakeupDays(finisher.startedAt, chinaToday()) : null;
   const makeupUrl = startMakeup
     ? `/pages/submit-makeup/index?projectId=${project}&taskId=${encodeURIComponent(task.id)}&point=start&date=${startDay < chinaToday() ? startDay : chinaToday()}`
-    : `/pages/submit-makeup/index?projectId=${project}&taskId=${encodeURIComponent(task.id)}`;
+    : finishDays !== null
+      ? `/pages/submit-makeup/index?projectId=${project}&taskId=${encodeURIComponent(task.id)}&point=end&date=${finishDays.first}&until=${finishDays.last}`
+      : `/pages/submit-makeup/index?projectId=${project}&taskId=${encodeURIComponent(task.id)}`;
   const detail = task.status !== "CANCELLED";
   const detailButton = (variant: "outline" | "text"): JSX.Element => (
     <Button

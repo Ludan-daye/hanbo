@@ -27,16 +27,29 @@ export const canPunchTask = (
   !person.finishedAt &&
   !person.exitConfirmedAt;
 
-/** 开了工还没完工的，可以申请完工补卡。 */
+/**
+ * 开了工还没完工的，可以申请完工补卡。不看是哪一天：以前只在看今天时给入口，
+ * 过了当天就再也补不上（B10，2026-12-03）。
+ */
 export const canApplyFinishMakeup = (
   task: Pick<TeamTask, "status">,
   person: Pick<Assignment, "startedAt" | "finishedAt">,
-  isToday: boolean,
 ): boolean =>
-  task.status === "OPEN" &&
-  isToday &&
-  Boolean(person.startedAt) &&
-  !person.finishedAt;
+  task.status === "OPEN" && Boolean(person.startedAt) && !person.finishedAt;
+
+/**
+ * 完工补卡能选的日期：开工那天起，最多到第二天（服务端要求完工在开工后 24 小时内），不晚于今天。
+ */
+export const finishMakeupDays = (
+  startedAt: string,
+  today: string,
+): { readonly first: string; readonly last: string } => {
+  const first = formatChinaDate(startedAt);
+  const next = formatChinaDate(
+    new Date(Date.parse(`${first}T00:00:00+08:00`) + 86_400_000).toISOString(),
+  );
+  return { first, last: next < today ? next : today };
+};
 
 /**
  * 没打开工卡、可以申请开工补卡：任务还开着，自己没开工、没完工、没退场，

@@ -85,10 +85,17 @@ export default function SubmitMakeup(): JSX.Element {
     pointCode: requestedPoint,
     recorded: recordedParam,
     point: pointParam,
+    until: requestedUntil,
   } = useRouter().params;
   const taskMode = Boolean(taskId) || mode === "overtime";
   // 临时任务漏打开工卡：补的是开工，日期是任务开始那天。
   const startMode = Boolean(taskId) && pointParam === "start";
+  // 临时任务漏打完工卡：从“我的任务”带着开工那天和最晚一天进来，日期在这两天里选（B10）。
+  const finishMode =
+    Boolean(taskId) &&
+    pointParam === "end" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(requestedDate ?? "") &&
+    /^\d{4}-\d{2}-\d{2}$/.test(requestedUntil ?? "");
   const recordedPoints = (recordedParam ?? "").split(",").filter(Boolean);
   const [projects, setProjects] = useState<
     readonly MyProjectMembership[] | null
@@ -193,7 +200,7 @@ export default function SubmitMakeup(): JSX.Element {
       }
       // 任务与加班补卡只针对当天的任务记录；日期以服务端返回为准，不允许改动。
       // 日期变化会重新触发本次读取，这里返回 null 结束当前这一轮。
-      if (task.attendanceDate !== date) {
+      if (!finishMode && task.attendanceDate !== date) {
         if (!cancelled) setDate(task.attendanceDate);
         return null;
       }
@@ -396,8 +403,9 @@ export default function SubmitMakeup(): JSX.Element {
               <Picker
                 mode="date"
                 value={date}
-                end={today}
-                disabled={locked || taskMode}
+                start={finishMode ? requestedDate : undefined}
+                end={finishMode ? requestedUntil : today}
+                disabled={locked || (taskMode && !finishMode)}
                 onChange={(event) => {
                   if (busyRef.current || event.detail.value === date) return;
                   setLoadedContext(null);
@@ -413,7 +421,7 @@ export default function SubmitMakeup(): JSX.Element {
                       ? dayLabel(date)
                       : fullDateLabel(date)
                   }
-                  chevron={!taskMode}
+                  chevron={!taskMode || finishMode}
                 />
               </Picker>
               {canPick ? (
