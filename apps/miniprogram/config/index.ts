@@ -1,5 +1,6 @@
 import { defineConfig, type UserConfigExport } from "@tarojs/cli";
 import TsconfigPathsPlugin from "tsconfig-paths-webpack-plugin";
+import { NormalModuleReplacementPlugin } from "webpack";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import devConfig from "./dev";
@@ -93,6 +94,13 @@ export default defineConfig<"webpack5">(async (merge) => {
       },
       webpackChain(chain) {
         chain.resolve.plugin("tsconfig-paths").use(TsconfigPathsPlugin);
+        // 仅演示版需要本地模拟后端。匹配服务层和页面的两种相对导入。
+        if (process.env.TARO_APP_DATA_MODE !== "demo") {
+          const disabled = resolve(__dirname, "../src/services/demo/disabled.ts");
+          chain.plugin("exclude-demo-client").use(NormalModuleReplacementPlugin, [
+            /(?:^|\/)demo\/client$/, disabled,
+          ]);
+        }
       },
     },
     rn: {

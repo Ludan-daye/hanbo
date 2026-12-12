@@ -217,12 +217,22 @@ corepack pnpm build:weapp:cloud --cloud-env <云托管环境 ID> --cloud-service
 
 ## 验证
 
+使用 Node.js 22.13+，先安装锁定依赖并执行 `corepack pnpm db:generate`。
+
 ```bash
-corepack pnpm test
-corepack pnpm --filter @construction/api typecheck
-corepack pnpm --filter @construction/miniprogram exec tsc --noEmit
-corepack pnpm --filter @construction/api test:face:video
+corepack pnpm check             # 三个工作空间的静态检查、类型检查和常规测试
+corepack pnpm build:all         # domain、后端、微信小程序和 H5
+corepack pnpm test:integration  # 本地数据库、原生人脸和视频模式，依次运行
+corepack pnpm check:release     # 顺序运行以上三步，不部署
 ```
+
+普通测试会跳过需要数据库的套件。集成测试需按 `.env.example` 配置 `apps/api/.env`，
+使用可创建临时 schema 的本地 PostgreSQL；两种人脸模式共用一个 schema，不能并行运行。
+前后端 Vitest 均读取 domain 源码。小程序构建和类型检查先编译 domain；监听期间若更改共享逻辑，
+请另开终端运行 `corepack pnpm --filter @construction/domain exec tsc --watch`。
+
+工时按上海自然日汇总，扣除午休后计算完整分钟。正常与加班的零头合满一分钟时，
+补给余数较大的一方，相同则计入加班；不足一分钟的部分不跨日结转。
 
 `test:face:video` 使用独立的本地 PostgreSQL schema，验证 HTTP、权限、持久化和并发处理，腾讯云边界由测试替身提供。真实核验需另用手机调用已开通的腾讯云服务，可能产生调用费用。
 

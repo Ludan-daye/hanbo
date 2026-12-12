@@ -151,8 +151,18 @@ export const classifyWorktime = (
       : active.some((interval) => interval.mode === "OVERTIME") || start >= overtimeStart || overnight ? "overtime" : "normal";
     return { ...sum, [bucket]: sum[bucket] + end - start };
   }, { normal: 0, overtime: 0, unclassified: 0 });
+  // 同一天的正常、加班余秒合满一分钟时，补给余数较大的一方，相同则计加班。
+  // 版本 0 全部未分类，永远不会与前两类混算。
+  const minute = 60_000;
+  const normalRemainder = milliseconds.normal % minute;
+  const overtimeRemainder = milliseconds.overtime % minute;
+  const carry = normalRemainder + overtimeRemainder >= minute;
   return {
-    ...totals(Math.floor(milliseconds.normal / 60_000), Math.floor(milliseconds.overtime / 60_000), Math.floor(milliseconds.unclassified / 60_000)),
+    ...totals(
+      Math.floor(milliseconds.normal / minute) + (carry && normalRemainder > overtimeRemainder ? 1 : 0),
+      Math.floor(milliseconds.overtime / minute) + (carry && overtimeRemainder >= normalRemainder ? 1 : 0),
+      Math.floor(milliseconds.unclassified / minute),
+    ),
     isPendingVerification: intervals.some((interval) => interval.end === null && interval.start.getTime() < Math.min(dayEnd, now.getTime())),
     ruleVersion: version.version,
   };

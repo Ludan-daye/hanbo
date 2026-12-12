@@ -17,6 +17,40 @@ const summarize = (rows: readonly WorktimeInterval[], changes: Partial<WorktimeR
   classifyWorktime(rows, "2026-11-17", version(changes), now);
 
 describe("classified worktime", () => {
+  test("keeps a full hour for every second offset across overtime start", () => {
+    for (let second = 0; second < 60; second++) {
+      const start = new Date(at("17:30").getTime() + second * 1000);
+      const end = new Date(start.getTime() + 3_600_000);
+      const rows = [{ start, end, mode: "REGULAR" } as const];
+      const result = summarize(rows, {});
+      expect(result.workedMinutes).toBe(60);
+      expect(result.totalHours).toBe(summarize(rows, { overtimeStart: null }).totalHours);
+      expect(result.normalMinutes + result.overtimeMinutes).toBe(60);
+    }
+  });
+  test.each([
+    [30_000, 30_000, 0, 1],
+    [40_000, 20_000, 1, 0],
+    [20_000, 40_000, 0, 1],
+    [29_999, 30_000, 0, 0],
+  ])("allocates %i ms regular and %i ms overtime without rounding up the day", (before, after, normalMinutes, overtimeMinutes) => {
+    const boundary = at("18:00").getTime();
+    expect(summarize([{
+      start: new Date(boundary - before), end: new Date(boundary + after), mode: "HOURLY",
+    }], {})).toMatchObject({ normalMinutes, overtimeMinutes, workedMinutes: normalMinutes + overtimeMinutes });
+  });
+  test("excludes lunch before rounding and keeps Shanghai dates separate", () => {
+    const start = new Date(at("12:00").getTime() - 30_000);
+    const end = new Date(at("13:00").getTime() + 29_999);
+    expect(summarize([{ start, end, mode: "REGULAR" }], {
+      lunchStart: "12:00", lunchEnd: "13:00", overtimeStart: "13:00",
+    }).workedMinutes).toBe(0);
+    const midnight = at("00:00").getTime();
+    const rows = [{ start: new Date(midnight - 30_000), end: new Date(midnight + 30_000), mode: "HOURLY" } as const];
+    for (const date of ["2026-11-16", "2026-11-17"]) {
+      expect(classifyWorktime(rows, date, version({}), now).workedMinutes).toBe(0);
+    }
+  });
   test("splits continuous work at overtime start, preserving actual minutes", () => {
     expect(summarize([interval("08:00", "20:00", "REGULAR")], {})).toMatchObject({
       normalHours: "10", overtimeHours: "2", overtimeMinutes: 120,
