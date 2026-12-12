@@ -3,6 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type {
+  AttendanceSafetyNotice,
+  AttendanceSafetyReceipt,
+} from "@construction/domain";
 import type { INestApplication } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { Test } from "@nestjs/testing";
@@ -32,6 +36,7 @@ type CloudClient = InstanceType<typeof faceid.v20180301.Client>;
 type AuthResult = Awaited<ReturnType<CloudClient["DetectAuth"]>>;
 type VideoResult = Awaited<ReturnType<CloudClient["LivenessCompare"]>>;
 const videoMode: boolean = process.env.FACE_TEST_MODE === "VIDEO_ACTION";
+const pointCode = "SEGMENT_1_START";
 const sessionRoute: string = videoMode
   ? "/face-verifications/video"
   : "/face-verifications";
@@ -73,6 +78,7 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
     let otherProjectId: string;
     let projectAdminRoleId: string;
     let attendanceDate: string;
+    let safetyConfirmationId: string;
     let sitePhoto: { readonly objectKey: string; readonly hash: string };
     const cloud = new Map<string, CloudResult>();
     const photo = Buffer.from(
@@ -194,6 +200,9 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
       const managePermission = await prisma.permission.create({
         data: { code: "project.manage", name: "Manage project" },
       });
+      const safetyPermission = await prisma.permission.create({
+        data: { code: "team.safety.manage", name: "Manage team safety" },
+      });
       const workerRole = await prisma.role.create({
         data: {
           code: "WORKER",
@@ -211,6 +220,7 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
             create: [
               { permissionId: managePermission.id },
               { permissionId: attendancePermission.id },
+              { permissionId: safetyPermission.id },
             ],
           },
         },
@@ -267,6 +277,9 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
           data: { ...projectData, name: "Other project" },
         })
       ).id;
+      const team = await prisma.team.create({
+        data: { projectId, name: "Face integration team", status: "ACTIVE" },
+      });
       await prisma.userRole.create({
         data: {
           userId: reviewer.userId,
@@ -287,12 +300,14 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
             realNameStatus: "VERIFIED",
             faceProfileStatus: "UNENROLLED",
             employmentStatus: "ACTIVE",
+            registrationCompletedAt: new Date(),
           },
         });
         for (const id of [projectId, otherProjectId]) {
           await prisma.projectWorkerMember.create({
             data: {
               projectId: id,
+              teamId: id === projectId ? team.id : null,
               workerId: profile.id,
               enteredAt: new Date(),
               projectRoleLabel: "WORKER",
@@ -315,6 +330,15 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
         month: "2-digit",
         day: "2-digit",
       }).format(new Date());
+      await request(app.getHttpServer())
+        .post(`/team-work/teams/${team.id}/briefings`)
+        .auth(reviewer.token, { type: "bearer" })
+        .send({
+          workDate: attendanceDate,
+          title: "班前安全交底",
+          content: "进场前检查个人防护用品。",
+        })
+        .expect(201);
       await app.get(AttendanceService).configureDefaultShift(
         projectId,
         parseConfigureDefaultShiftRequest({
@@ -365,11 +389,13 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
       await prisma.attendanceRecord.deleteMany();
       await prisma.attendanceResult.deleteMany();
       await prisma.faceVerificationSession.deleteMany();
+      await prisma.attendanceSafetyConfirmation.deleteMany();
       await prisma.faceLivenessTestSession.deleteMany();
       await prisma.faceProfile.deleteMany();
       await prisma.userRole.deleteMany({
         where: { userId: worker.userId, roleId: projectAdminRoleId },
       });
+      safetyConfirmationId = await confirmSafety();
     });
 
     afterAll(async (): Promise<void> => {
@@ -378,6 +404,27 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
       if (uploadsDir !== undefined)
         await rm(uploadsDir, { recursive: true, force: true });
     });
+
+    const confirmSafety = async (): Promise<string> => {
+      const base = `/attendance/projects/${projectId}`;
+      const { body } = await request(app.getHttpServer())
+        .get(`${base}/safety`)
+        .query({ pointCode })
+        .auth(worker.token, { type: "bearer" })
+        .expect(200);
+      const notice = body as AttendanceSafetyNotice;
+      expect(notice.briefings).toHaveLength(1);
+      const response = await request(app.getHttpServer())
+        .post(`${base}/safety-confirmations`)
+        .auth(worker.token, { type: "bearer" })
+        .send({
+          pointCode,
+          baselineVersion: notice.baselineVersion,
+          briefingIds: notice.briefings.map((briefing) => briefing.id),
+        })
+        .expect(201);
+      return (response.body as AttendanceSafetyReceipt).id;
+    };
 
     const enroll = async (): Promise<string> => {
       const response = await request(app.getHttpServer())
@@ -403,7 +450,8 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
         .post(`/attendance/projects/${projectId}${sessionRoute}`)
         .auth(worker.token, { type: "bearer" })
         .send({
-          pointCode: "SEGMENT_1_START",
+          pointCode,
+          safetyConfirmationId,
           latitude: "31.2304",
           longitude: "121.4737",
           locationAccuracyM: "5",
@@ -437,15 +485,19 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
             })
         : call.send({ pointCode: "SEGMENT_1_START" });
     };
-    const punch = (id: string): HttpTest =>
+    const punch = (
+      id: string,
+      confirmationId = safetyConfirmationId,
+    ): HttpTest =>
       request(app.getHttpServer())
         .post(`/attendance/projects/${projectId}/records`)
         .auth(worker.token, { type: "bearer" })
         .send({
           faceVerificationSessionId: id,
+          safetyConfirmationId: confirmationId,
           attendanceDate,
           occurredAt: new Date().toISOString(),
-          pointCode: "SEGMENT_1_START",
+          pointCode,
           latitude: "31.2304",
           longitude: "121.4737",
           locationAccuracyM: "5",
@@ -503,7 +555,8 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
         .post(`/attendance/projects/${projectId}${sessionRoute}`)
         .auth(worker.token, { type: "bearer" })
         .send({
-          pointCode: "SEGMENT_1_START",
+          pointCode,
+          safetyConfirmationId,
           latitude: "31.2304",
           longitude: "121.4737",
           locationAccuracyM: "5",
@@ -541,7 +594,7 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
         const response = await request(app.getHttpServer())
           .post(`/attendance/projects/${projectId}${sessionRoute}`)
           .auth(worker.token, { type: "bearer" })
-          .send({ pointCode: "SEGMENT_1_START", ...position })
+          .send({ pointCode, safetyConfirmationId, ...position })
           .expect(400);
         expect(response.body.message).toBe(message);
       }
@@ -585,6 +638,8 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
       const issued = await issue();
       const completed = await complete(issued).expect(201);
       expect(completed.body.status).toBe("VERIFIED");
+      // Obtain an unused receipt before this point is closed by the punch.
+      const replayConfirmationId = await confirmSafety();
       const response = await punch(issued.id).expect(201);
       expect(response.body.record.facePassed).toBe(true);
       expect(response.body.record.selfieObjectKey).toBe(
@@ -592,7 +647,8 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
       );
       expect(response.body.record.selfieHash).not.toBe("client-forged-hash");
       expect(Number(response.body.record.faceScore)).toBe(100);
-      await punch(issued.id).expect(400);
+      const replay = await punch(issued.id, replayConfirmationId).expect(400);
+      expect(replay.body.message).toBe("FACE_VERIFIED_SESSION_REQUIRED");
       expect(await prisma.attendanceRecord.count()).toBe(1);
       expect(
         (await prisma.attendanceRecord.findFirstOrThrow())
@@ -801,7 +857,8 @@ describe.skipIf(process.env.FACE_TEST_DATABASE_URL === undefined)(
             .post(`/attendance/projects/${projectId}${sessionRoute}`)
             .auth(worker.token, { type: "bearer" })
             .send({
-              pointCode: "SEGMENT_1_START",
+              pointCode,
+              safetyConfirmationId,
               latitude: "31.2304",
               longitude: "121.4737",
               locationAccuracyM: "5",

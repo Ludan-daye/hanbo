@@ -10,16 +10,19 @@
     "framework": "React"
   },
   "scripts": {
-    "build:weapp": "taro build --type weapp",
-    "build:weapp:face": "node scripts/check-face-sdk.mjs && TARO_APP_FACE_NATIVE_SDK=true taro build --type weapp",
+    "domain:build": "corepack pnpm --filter @construction/domain build",
+    "typecheck": "corepack pnpm domain:build && tsc --noEmit",
+    "lint": "corepack pnpm typecheck",
+    "build:weapp": "corepack pnpm domain:build && taro build --type weapp",
+    "build:weapp:face": "node scripts/check-face-sdk.mjs && TARO_APP_FACE_NATIVE_SDK=true corepack pnpm build:weapp",
     "face:sdk:install": "node scripts/install-face-sdk.mjs",
-    "build:h5": "taro build --type h5",
-    "dev:weapp": "taro build --type weapp --watch",
-    "dev:h5": "taro build --type h5 --watch",
+    "build:h5": "corepack pnpm domain:build && taro build --type h5",
+    "dev:weapp": "corepack pnpm build:weapp --watch",
+    "dev:h5": "corepack pnpm build:h5 --watch",
     "test": "vitest run",
     "test:wechat": "node scripts/check-wechat-login.mjs",
-    "build:h5:demo": "TARO_APP_DATA_MODE=demo taro build --type h5",
-    "build:weapp:demo": "TARO_APP_DATA_MODE=demo taro build --type weapp"
+    "build:h5:demo": "TARO_APP_DATA_MODE=demo corepack pnpm build:h5",
+    "build:weapp:demo": "TARO_APP_DATA_MODE=demo corepack pnpm build:weapp"
   },
   "browserslist": [
     "defaults and fully supports es6-module",

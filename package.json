@@ -5,8 +5,12 @@
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "build": "corepack pnpm -r build",
+    "build:all": "corepack pnpm build && corepack pnpm --filter @construction/miniprogram build:weapp && corepack pnpm --filter @construction/miniprogram build:h5",
+    "check": "corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test",
+    "check:release": "corepack pnpm check && corepack pnpm build:all && corepack pnpm test:integration",
+    "test:integration": "corepack pnpm --filter @construction/api test:database && corepack pnpm --filter @construction/api test:face && corepack pnpm --filter @construction/api test:face:video",
     "test": "corepack pnpm -r test",
-    "lint": "corepack pnpm -r lint",
+    "lint": "corepack pnpm -r lint && eslint apps/*/src apps/*/test packages/domain/src packages/domain/test",
     "typecheck": "corepack pnpm -r typecheck",
     "dev:api": "corepack pnpm --filter @construction/api start:dev",
     "deploy:test": "bash deploy/test/update.sh",
@@ -20,6 +24,9 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
+    "@typescript-eslint/parser": "^8.56.0",
+    "eslint": "^10.0.0",
+    "eslint-plugin-react-hooks": "^7.0.1",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2"
   }
